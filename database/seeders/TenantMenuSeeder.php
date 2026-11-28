@@ -80,6 +80,7 @@ class TenantMenuSeeder extends Seeder
             'sort_num' => 10,
             'icon' => 'Network',
             'label_name' => 'Unit Kerja',
+            'route_name' => 'tenant.organization.units.index',
             'url' => '/organization/units',
             'permission_prefix' => 'units',
         ], ['view', 'create', 'update', 'delete'], $admins);
@@ -89,6 +90,7 @@ class TenantMenuSeeder extends Seeder
             'sort_num' => 20,
             'icon' => 'Users',
             'label_name' => 'Pegawai & Anggota',
+            'route_name' => 'tenant.organization.members.index',
             'url' => '/organization/members',
             'permission_prefix' => 'members',
         ], ['view', 'create', 'update', 'delete'], $admins);
@@ -98,6 +100,7 @@ class TenantMenuSeeder extends Seeder
             'sort_num' => 30,
             'icon' => 'UserCheck',
             'label_name' => 'Delegasi Wewenang',
+            'route_name' => 'tenant.organization.delegations.index',
             'url' => '/organization/delegations',
             'permission_prefix' => 'delegations',
         ], ['view', 'create', 'update', 'delete'], $admins);

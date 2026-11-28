@@ -174,26 +174,26 @@ Fokus: Fleksibilitas identitas visual dan bahasa instansi.
 
 Fokus: Efisiensi query hierarki organisasi dan mekanisme Plt.
 
-- [ ] **Langkah 4.1: Migrasi Unit Kerja Materialized Path & Service Path (`org_units`)**
+- [x] **Langkah 4.1: Migrasi Unit Kerja Materialized Path & Service Path (`org_units`)** ✅ 2026-11-28
     - Migrasi tabel `org_units` (`id`, `parent_id`, `path`, `depth`, `name`, `code`, `leader_member_id`).
     - Model Eloquent `Unit` (`protected $table = 'org_units';`).
     - OOP Service: `App\Services\Organization\UnitHierarchyService` (kalkulasi otomatis `path` & `depth`, query scope `descendantsOf()` & `ancestorsOf()` dalam 1 query SQL).
     - Observer `UnitObserver` yang memicu `UnitHierarchyService` saat create/update/move unit.
 
-- [ ] **Langkah 4.2: Unit Hierarchy Management UI (Tree View)**
+- [x] **Langkah 4.2: Unit Hierarchy Management UI (Tree View)** ✅ 2026-11-28
     - FormRequest: `StoreUnitRequest`, `MoveUnitRequest`.
     - OOP Service: `UnitManagementService` (CRUD unit, validasi circular dependency).
     - Thin Controller: `App\Http\Controllers\Tenant\Organization\UnitController`.
     - Frontend: Komponen visualisasi pohon organisasi (_Collapsible Tree View_) dengan shadcn/ui.
 
-- [ ] **Langkah 4.3: Manajemen Member Instansi & Penempatan Unit (`org_members`)**
+- [x] **Langkah 4.3: Manajemen Member Instansi & Penempatan Unit (`org_members`)** ✅ 2026-11-28
     - Migrasi tabel `org_members` (`id`, `global_user_id`, `unit_id`, `nip`, `device_fingerprint`, `is_active`).
     - Model Eloquent `Member` (`protected $table = 'org_members';`).
     - FormRequest: `StoreMemberRequest`, `UpdateMemberUnitRequest`.
     - OOP Service: `MemberManagementService` (pemetaan `global_user_id`, validasi NIP unik lokal, penempatan `unit_id`, penugasan role tenant).
     - Thin Controller: `App\Http\Controllers\Tenant\Organization\MemberController`.
 
-- [ ] **Langkah 4.4: Modul Delegasi Sementara (Plt. / Wewenang Sementara) (`org_delegations`)**
+- [x] **Langkah 4.4: Modul Delegasi Sementara (Plt. / Wewenang Sementara) (`org_delegations`)** ✅ 2026-11-28
     - Migrasi tabel `org_delegations` (`from_member_id`, `to_member_id`, `unit_id`, `starts_at`, `ends_at`, `notes`, `is_active`).
     - Model Eloquent `Delegation` (`protected $table = 'org_delegations';`).
     - FormRequest: `StoreDelegationRequest`.

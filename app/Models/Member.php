@@ -6,6 +6,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
@@ -13,11 +14,14 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property int $id
  * @property int $global_user_id References central DB users.id
  * @property string|null $nip
+ * @property string|null $device_fingerprint
  * @property string $name
  * @property string|null $position
  * @property int|null $unit_id
  * @property string $status active | inactive | suspended
+ * @property bool $is_active
  * @property array<string, mixed>|null $meta
+ * @property-read Unit|null $unit
  */
 class Member extends Model
 {
@@ -28,18 +32,29 @@ class Member extends Model
     protected $fillable = [
         'global_user_id',
         'nip',
+        'device_fingerprint',
         'name',
         'position',
         'unit_id',
         'status',
+        'is_active',
         'meta',
     ];
 
     protected function casts(): array
     {
         return [
+            'global_user_id' => 'integer',
+            'unit_id' => 'integer',
+            'is_active' => 'boolean',
             'meta' => 'array',
         ];
+    }
+
+    /** @return BelongsTo<Unit, $this> */
+    public function unit(): BelongsTo
+    {
+        return $this->belongsTo(Unit::class, 'unit_id');
     }
 
     /** @return BelongsToMany<Role, $this> */
@@ -56,7 +71,7 @@ class Member extends Model
     /** @param Builder<Member> $query */
     public function scopeActive(Builder $query): void
     {
-        $query->where('status', 'active');
+        $query->where('is_active', true)->where('status', 'active');
     }
 
     public static function findActiveForUser(User|int $user): ?self

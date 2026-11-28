@@ -201,6 +201,7 @@ class TenantUserManagementService
                     'nip' => $nip,
                     'position' => $position,
                     'status' => $isActive ? 'active' : 'inactive',
+                    'is_active' => $isActive,
                     'deleted_at' => null,
                 ],
             );
@@ -266,6 +267,7 @@ class TenantUserManagementService
                     'nip' => $nip,
                     'position' => $position,
                     'status' => $data['is_active'] ? 'active' : 'inactive',
+                    'is_active' => (bool) $data['is_active'],
                     'deleted_at' => null,
                 ],
             );
@@ -292,7 +294,10 @@ class TenantUserManagementService
 
         Member::query()
             ->where('global_user_id', $user->id)
-            ->update(['status' => $nextStatus ? 'active' : 'inactive']);
+            ->update([
+                'status' => $nextStatus ? 'active' : 'inactive',
+                'is_active' => $nextStatus,
+            ]);
 
         $this->menuService->invalidateForUser($user);
 
