@@ -146,6 +146,7 @@ class TenantMenuSeeder extends Seeder
             'sort_num' => 10,
             'icon' => 'BookOpen',
             'label_name' => 'Kebijakan Presensi',
+            'route_name' => 'tenant.policies.index',
             'url' => '/policies',
             'permission_prefix' => 'policies',
         ], ['view', 'create', 'update', 'delete'], $admins);

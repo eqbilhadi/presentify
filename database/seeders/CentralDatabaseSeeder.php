@@ -105,16 +105,19 @@ class CentralDatabaseSeeder extends Seeder
         $this->assignTenantRole($tenantB, $tenantAdmin, 'admin_tenant');
         $this->assignTenantRole($tenantA, $demoUser, 'member');
 
-        $this->seedSampleUnits($tenantA);
-        $this->seedSampleUnits($tenantB);
+        $this->seedSampleOrganizationAndPolicies($tenantA);
+        $this->seedSampleOrganizationAndPolicies($tenantB);
     }
 
-    private function seedSampleUnits(Tenant $tenant): void
+    private function seedSampleOrganizationAndPolicies(Tenant $tenant): void
     {
         tenancy()->initialize($tenant);
 
         try {
-            $this->call(TenantUnitSeeder::class);
+            $this->call([
+                TenantUnitSeeder::class,
+                TenantPolicySeeder::class,
+            ]);
         } finally {
             tenancy()->end();
             DB::purge('tenant');

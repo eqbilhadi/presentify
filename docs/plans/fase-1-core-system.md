@@ -206,7 +206,7 @@ Fokus: Efisiensi query hierarki organisasi dan mekanisme Plt.
 
 Fokus: Konfigurasi metode dan jam kerja adaptif tanpa hardcode.
 
-- [ ] **Langkah 5.1: Migrasi & Model Attendance Policy (`att_policies`)**
+- [x] **Langkah 5.1: Migrasi & Model Attendance Policy (`att_policies`)** ✅ 2026-11-28
     - Migrasi `att_policies`, Model `AttendancePolicy`, FormRequest `StorePolicyRequest`, Service `PolicyManagementService`, Controller `PolicyController`.
 
 - [ ] **Langkah 5.2: Engine Evaluator Jam Kerja & Toleransi Keterlambatan**

@@ -8,6 +8,22 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ### 2026-11-28
 
+#### Ditambah — Seeder Contoh Kebijakan Presensi (`TenantPolicySeeder`)
+
+**Verifikasi:** `php artisan test tests/Feature/Attendance` -> **4 passed (48 assertions)**; `pint --test` & `phpstan analyse` (level 7) -> **0 error**.
+
+- **Seeder Idempoten (`database/seeders/TenantPolicySeeder.php`):** Menanamkan contoh kebijakan lintas pola kerja (`fixed`, `shift`, `flexi`) secara idempoten dengan `updateOrCreate` berdasarkan `code`, memelihara invarian default tunggal, dan mengaitkan `unit_id` otomatis jika `TenantUnitSeeder` sudah dijalankan (4 kebijakan untuk template instansi pemerintah/default termasuk 1 arsip nonaktif, dan 3 kebijakan untuk template sekolah `sman1contoh`).
+- **Integrasi & Pengujian (`database/seeders/CentralDatabaseSeeder.php`, `tests/Feature/Attendance/PolicySeederTest.php`):** Memanggil `TenantPolicySeeder` pada tenant contoh `disdukcapil` & `sman1contoh` serta memverifikasi idempotency seeder.
+
+#### Ditambah — Langkah 5.1: Migrasi & Model Attendance Policy (`att_policies`)
+
+**Verifikasi:** `php artisan test` -> **136 passed (1308 assertions)**; `npm run build` -> **2378 modul (0 error)**; `npm run types:check` (`tsc --noEmit`) -> **0 error**; `npm run check:fix` (`vp check`) -> **0 warning/error (94 file)**; `pint --test` & `phpstan analyse` (level 7, file Langkah 5.1) -> **0 error**.
+
+- **Migrasi & Model (`database/migrations/tenant/2026_11_28_000004_create_att_policies_table.php`, `app/Models/AttendancePolicy.php`):** Menambahkan tabel `att_policies` (`name`, `code`, `description`, `unit_id`, `target_position`, `work_pattern`, `rules_json`, `custom_fields_schema`, `priority`, `is_default`, `is_active`) dan model `AttendancePolicy` beserta konstanta pola kerja (`fixed`, `shift`, `flexi`) dan metode presensi (`gps_selfie`, `wifi_ip`, `qr_kiosk`, `browser_remote`).
+- **Routes, Seeder, FormRequest, OOP Service & Thin Controller (`routes/tenant/attendance.php`, `database/seeders/TenantMenuSeeder.php`, `app/Http/Requests/Tenant/Attendance/StorePolicyRequest.php`, `app/Services/Attendance/PolicyManagementService.php`, `app/Http/Controllers/Tenant/Attendance/PolicyController.php`):** Endpoint `/policies*` (`tenant.policies.index|store|update|toggle-status|destroy`) terlindungi `permission:policies.*`, validasi terstruktur per pola kerja, pemeliharaan invarian kebijakan default tunggal, serta `resolvePolicyForMember()` berdasarkan hierarki unit, jabatan target, prioritas, dan fallback default.
+- **Frontend React (`resources/js/pages/tenant/attendance/policies/index.tsx`, `resources/js/types/attendance.ts`, `resources/js/types/index.ts`):** Halaman manajemen kebijakan presensi dengan ringkasan metrik nyata (`tabular-nums`), filter pencarian/pola/status, tabel desktop + kartu mobile responsif, serta dialog Tambah/Ubah dinamis untuk pola Jam Tetap, Shift Bergilir (tambah/hapus baris + lintas tengah malam), dan Flexi-Time.
+- **Pengujian (`tests/Feature/Attendance/PolicyManagementTest.php`):** 3 test cases (46 assertions) menguji skema `att_policies`, isolasi domain & proteksi permission `policies.*`, CRUD lintas 3 pola kerja, invarian single-default, serta resolusi kebijakan `resolvePolicyForMember()` lintas hierarki unit dan jabatan.
+
 #### Ditambah — Langkah 4.4: Modul Delegasi Sementara (Plt. / Wewenang Sementara) (`org_delegations`)
 
 **Verifikasi:** `php artisan test` -> **133 passed (1262 assertions)**; `npm run build` -> **2376 modul (0 error)**; `npm run types:check` (`tsc --noEmit`) -> **0 error**; `npm run check:fix` (`vp check`) -> **0 warning/error (92 file)**; `pint --test` & `phpstan analyse` (level 7, file Langkah 4.4) -> **0 error**.
