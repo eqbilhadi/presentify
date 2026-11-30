@@ -212,7 +212,7 @@ Fokus: Konfigurasi metode dan jam kerja adaptif tanpa hardcode.
 - [x] **Langkah 5.2: Engine Evaluator Jam Kerja & Toleransi Keterlambatan** ✅ 2026-11-28
     - OOP Service `PolicyEvaluatorService` + unit tests komprehensif untuk jam tetap, shift, flexi-time, dan akumulasi toleransi keterlambatan.
 
-- [ ] **Langkah 5.3: Form Builder Izin Dinamis (JSON Schema)**
+- [x] **Langkah 5.3: Form Builder Izin Dinamis (JSON Schema)** ✅ 2026-11-30
     - FormRequest `SaveCustomFieldsSchemaRequest`, Service `CustomFieldBuilderService`, Controller `CustomFieldSchemaController`, dan Dynamic Form Renderer di React.
 
 ---

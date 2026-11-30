@@ -6,6 +6,16 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ## [Unreleased] — Fase 1: Core System, Dynamic Engine & Workflow
 
+### 2026-11-30
+
+#### Ditambah — Langkah 5.3: Form Builder Izin Dinamis (JSON Schema)
+
+**Verifikasi:** `php artisan test` -> **144 passed (1423 assertions)**; `npm run build` -> **2381 modul (0 error)**; `npm run types:check` (`tsc --noEmit`) -> **0 error**; `npm run check:fix` (`vp check`) -> **0 warning/error (96 file)**; `pint --test` & `phpstan analyse` (level 7, file Langkah 5.3) -> **0 error**.
+
+- **FormRequest, OOP Service & Thin Controller (`app/Http/Requests/Tenant/Attendance/SaveCustomFieldsSchemaRequest.php`, `app/Services/Attendance/CustomFieldBuilderService.php`, `app/Http/Controllers/Tenant/Attendance/CustomFieldSchemaController.php`, `routes/tenant/attendance.php`):** Endpoint `/policies/{policy}/custom-fields` (`tenant.policies.custom-fields.edit|update|reset`) terlindungi `permission:policies.*`, validasi ketat 7 tipe field (`text`, `textarea`, `number`, `date`, `select`, `checkbox`, `file`), generator JSON Schema Draft 2020-12 (`toJsonSchema()`), pembentuk aturan validasi Laravel dinamis `custom_data.*` (`buildValidationRules()`), serta 3 template cepat (Izin Sakit, Dinas Luar/SPT, Keperluan Penting).
+- **Dynamic Form Renderer & Form Builder UI (`resources/js/components/attendance/dynamic-form-renderer.tsx`, `resources/js/pages/tenant/attendance/policies/custom-fields.tsx`, `resources/js/pages/tenant/attendance/policies/index.tsx`, `resources/js/types/attendance.ts`):** Komponen reusable `DynamicFormRenderer`, editor skema interaktif (tambah/ubah/urutkan/hapus field, opsi dropdown dinamis, preset cepat, pratinjau langsung + uji validasi formulir, dan tab salin JSON Schema), serta tautan langsung dari daftar kebijakan presensi.
+- **Pengujian (`tests/Feature/Attendance/CustomFieldSchemaTest.php`):** 2 test cases (39 assertions) menguji isolasi domain & penegakan izin `policies.*`, validasi kunci `snake_case`/duplikat/opsi dropdown, penyimpanan & reset skema, generasi JSON Schema, serta validasi payload dinamis via `buildValidationRules()`.
+
 ### 2026-11-28
 
 #### Ditambah — Langkah 5.2: Engine Evaluator Jam Kerja & Toleransi Keterlambatan

@@ -1,7 +1,8 @@
-import { Head, router, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
     AlertCircle,
     BookOpen,
+    ListPlus,
     Pencil,
     Plus,
     Power,
@@ -42,6 +43,7 @@ import {
     toggleStatus as togglePolicyStatusRoute,
     update as updatePolicyRoute,
 } from '@/routes/tenant/policies';
+import { edit as editCustomFieldsRoute } from '@/routes/tenant/policies/custom-fields';
 import type {
     AttendanceMethod,
     AttendancePolicyItem,
@@ -856,6 +858,25 @@ export default function AttendancePolicyIndex({
                                                                 {canUpdate && (
                                                                     <>
                                                                         <Button
+                                                                            variant="ghost"
+                                                                            size="icon"
+                                                                            title={`Form Izin Dinamis (${policy.custom_fields_count} field)`}
+                                                                            aria-label={`Atur form izin dinamis ${policy.name}`}
+                                                                            className="size-8"
+                                                                            asChild
+                                                                        >
+                                                                            <Link
+                                                                                href={editCustomFieldsRoute.url(
+                                                                                    policy.id,
+                                                                                )}
+                                                                            >
+                                                                                <ListPlus
+                                                                                    className="size-4"
+                                                                                    aria-hidden="true"
+                                                                                />
+                                                                            </Link>
+                                                                        </Button>
+                                                                        <Button
                                                                             type="button"
                                                                             variant="ghost"
                                                                             size="icon"
@@ -984,6 +1005,28 @@ export default function AttendancePolicyIndex({
                                             <div className="flex flex-wrap gap-2 border-t pt-3">
                                                 {canUpdate && (
                                                     <>
+                                                        <Button
+                                                            variant="outline"
+                                                            size="sm"
+                                                            className="min-h-11"
+                                                            asChild
+                                                        >
+                                                            <Link
+                                                                href={editCustomFieldsRoute.url(
+                                                                    policy.id,
+                                                                )}
+                                                            >
+                                                                <ListPlus
+                                                                    className="size-4"
+                                                                    aria-hidden="true"
+                                                                />
+                                                                Form Izin (
+                                                                {
+                                                                    policy.custom_fields_count
+                                                                }
+                                                                )
+                                                            </Link>
+                                                        </Button>
                                                         <Button
                                                             type="button"
                                                             variant="outline"

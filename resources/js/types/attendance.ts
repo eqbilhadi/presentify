@@ -75,3 +75,57 @@ export type PolicyOptionItem = {
     label: string;
     description: string;
 };
+
+export type CustomFieldType =
+    | 'text'
+    | 'textarea'
+    | 'number'
+    | 'date'
+    | 'select'
+    | 'checkbox'
+    | 'file';
+
+export type CustomFieldOption = {
+    value: string;
+    label: string;
+};
+
+export type CustomFieldValidation = {
+    min: number | null;
+    max: number | null;
+    max_length: number | null;
+};
+
+export type CustomFieldDefinition = {
+    key: string;
+    label: string;
+    type: CustomFieldType;
+    required: boolean;
+    placeholder: string | null;
+    help_text: string | null;
+    options: CustomFieldOption[];
+    validation: CustomFieldValidation;
+    order: number;
+};
+
+export type CustomFieldPreset = {
+    key: string;
+    label: string;
+    description: string;
+    fields: CustomFieldDefinition[];
+};
+
+export type CustomFieldSchemaEditorData = {
+    policy: {
+        id: number;
+        name: string;
+        code: string | null;
+        work_pattern: AttendanceWorkPattern;
+        is_default: boolean;
+        is_active: boolean;
+    };
+    fields: CustomFieldDefinition[];
+    json_schema: Record<string, unknown>;
+    field_type_options: PolicyOptionItem[];
+    presets: CustomFieldPreset[];
+};
