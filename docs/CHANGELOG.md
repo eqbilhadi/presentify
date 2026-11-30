@@ -8,6 +8,13 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ### 2026-11-28
 
+#### Ditambah — Langkah 5.2: Engine Evaluator Jam Kerja & Toleransi Keterlambatan
+
+**Verifikasi:** `php artisan test` -> **142 passed (1384 assertions)**; `npm run build` -> **2378 modul (0 error)**; `pint --test` & `phpstan analyse` (level 7, file Langkah 5.2) -> **0 error**.
+
+- **OOP Service (`app/Services/Attendance/PolicyEvaluatorService.php`):** Mengimplementasikan evaluator kebijakan presensi untuk validasi hari kerja (`isWorkingDay()`), metode check-in, IP/CIDR kantor (`IpUtils::checkIp`), radius geofence Haversine (`evaluateGeofence()`, `validateMethodAndLocation()`), evaluasi jam kerja lintas 3 pola (`fixed`, `shift` termasuk `crosses_midnight`, dan `flexi` pemenuhan durasi harian), serta kalkulasi dan ringkasan kuota akumulasi toleransi keterlambatan bulanan (`summarizeMonthlyTolerance()`).
+- **Unit Tests (`tests/Unit/Attendance/PolicyEvaluatorServiceTest.php`):** 5 unit test cases (69 assertions) menguji hari kerja, IP/CIDR & radius Haversine, pola jam tetap, shift lintas tengah malam, flexi-time, serta akumulasi & batas kuota toleransi keterlambatan bulanan.
+
 #### Ditambah — Seeder Contoh Kebijakan Presensi (`TenantPolicySeeder`)
 
 **Verifikasi:** `php artisan test tests/Feature/Attendance` -> **4 passed (48 assertions)**; `pint --test` & `phpstan analyse` (level 7) -> **0 error**.

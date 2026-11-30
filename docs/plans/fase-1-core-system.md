@@ -209,7 +209,7 @@ Fokus: Konfigurasi metode dan jam kerja adaptif tanpa hardcode.
 - [x] **Langkah 5.1: Migrasi & Model Attendance Policy (`att_policies`)** ✅ 2026-11-28
     - Migrasi `att_policies`, Model `AttendancePolicy`, FormRequest `StorePolicyRequest`, Service `PolicyManagementService`, Controller `PolicyController`.
 
-- [ ] **Langkah 5.2: Engine Evaluator Jam Kerja & Toleransi Keterlambatan**
+- [x] **Langkah 5.2: Engine Evaluator Jam Kerja & Toleransi Keterlambatan** ✅ 2026-11-28
     - OOP Service `PolicyEvaluatorService` + unit tests komprehensif untuk jam tetap, shift, flexi-time, dan akumulasi toleransi keterlambatan.
 
 - [ ] **Langkah 5.3: Form Builder Izin Dinamis (JSON Schema)**
