@@ -8,9 +8,10 @@ import {
     Search,
     Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
     DynamicFormRenderer,
+    filterCustomFieldsByRequestType,
     type DynamicFormValues,
 } from '@/components/attendance/dynamic-form-renderer';
 import InputError from '@/components/input-error';
@@ -144,6 +145,15 @@ export default function LeaveRequestsIndex({
         custom_data: {},
     });
 
+    const visibleCustomFields = useMemo(
+        () =>
+            filterCustomFieldsByRequestType(
+                activePolicy?.custom_fields_schema ?? [],
+                form.data.request_type,
+            ),
+        [activePolicy, form.data.request_type],
+    );
+
     const formErrors = form.errors as Record<string, string | undefined>;
     const customFieldErrors: Record<string, string | undefined> = {};
     for (const [key, message] of Object.entries(formErrors)) {
@@ -173,6 +183,24 @@ export default function LeaveRequestsIndex({
 
     const handleSubmit = (event: React.FormEvent) => {
         event.preventDefault();
+        const visibleKeys = new Set(
+            visibleCustomFields.map((field) => field.key),
+        );
+
+        form.transform((data) => {
+            const scopedCustomData: DynamicFormValues = {};
+            for (const [key, value] of Object.entries(data.custom_data)) {
+                if (visibleKeys.has(key)) {
+                    scopedCustomData[key] = value;
+                }
+            }
+
+            return {
+                ...data,
+                custom_data: scopedCustomData,
+            };
+        });
+
         form.post(storeLeaveRequestRoute.url(), {
             preserveScroll: true,
             onSuccess: () => {
@@ -402,7 +430,7 @@ export default function LeaveRequestsIndex({
                                                 <Badge variant="outline">
                                                     {
                                                         REQUEST_TYPE_LABELS[
-                                                            leave.request_type
+                                                        leave.request_type
                                                         ]
                                                     }
                                                 </Badge>
@@ -451,7 +479,7 @@ export default function LeaveRequestsIndex({
                                                         }
                                                     >
                                                         {cancellingId ===
-                                                        leave.id ? (
+                                                            leave.id ? (
                                                             <Spinner
                                                                 className="size-4"
                                                                 aria-hidden="true"
@@ -594,31 +622,28 @@ export default function LeaveRequestsIndex({
                             <InputError message={form.errors.reason} />
                         </div>
 
-                        {activePolicy &&
-                            activePolicy.custom_fields_schema.length > 0 && (
-                                <div className="space-y-3 rounded-md border p-3.5">
-                                    <p className="text-xs font-medium text-muted-foreground">
-                                        Isian Tambahan Kebijakan:{' '}
-                                        <span className="text-foreground">
-                                            {activePolicy.name}
-                                        </span>
-                                    </p>
-                                    <DynamicFormRenderer
-                                        fields={
-                                            activePolicy.custom_fields_schema
-                                        }
-                                        values={form.data.custom_data}
-                                        errors={customFieldErrors}
-                                        disabled={form.processing}
-                                        onChange={(key, value) =>
-                                            form.setData('custom_data', {
-                                                ...form.data.custom_data,
-                                                [key]: value,
-                                            })
-                                        }
-                                    />
-                                </div>
-                            )}
+                        {activePolicy && visibleCustomFields.length > 0 && (
+                            <div className="space-y-3 rounded-md border p-3.5">
+                                <p className="text-xs font-medium text-muted-foreground">
+                                    Isian Tambahan Kebijakan:{' '}
+                                    <span className="text-foreground">
+                                        {activePolicy.name}
+                                    </span>
+                                </p>
+                                <DynamicFormRenderer
+                                    fields={visibleCustomFields}
+                                    values={form.data.custom_data}
+                                    errors={customFieldErrors}
+                                    disabled={form.processing}
+                                    onChange={(key, value) =>
+                                        form.setData('custom_data', {
+                                            ...form.data.custom_data,
+                                            [key]: value,
+                                        })
+                                    }
+                                />
+                            </div>
+                        )}
 
                         <DialogFooter>
                             <Button
@@ -659,7 +684,7 @@ export default function LeaveRequestsIndex({
                                     Jejak Persetujuan{' '}
                                     {
                                         REQUEST_TYPE_LABELS[
-                                            detailRequest.request_type
+                                        detailRequest.request_type
                                         ]
                                     }
                                 </DialogTitle>
@@ -687,10 +712,10 @@ export default function LeaveRequestsIndex({
                                                 {step.acted_by_member_name
                                                     ? `Oleh ${step.acted_by_member_name}${step.delegation_from_name ? ` (Plt. ${step.delegation_from_name})` : ''}`
                                                     : step.assigned_member_name
-                                                      ? `Target: ${step.assigned_member_name}`
-                                                      : step.approver_role_name
-                                                        ? `Peran: ${step.approver_role_name}`
-                                                        : 'Menunggu penanggung jawab'}
+                                                        ? `Target: ${step.assigned_member_name}`
+                                                        : step.approver_role_name
+                                                            ? `Peran: ${step.approver_role_name}`
+                                                            : 'Menunggu penanggung jawab'}
                                             </div>
                                             {step.decision_notes && (
                                                 <p className="mt-1 text-foreground">

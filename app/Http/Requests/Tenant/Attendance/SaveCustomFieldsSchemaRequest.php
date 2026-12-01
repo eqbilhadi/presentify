@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Tenant\Attendance;
 
+use App\Models\LeaveRequest;
 use App\Services\Attendance\CustomFieldBuilderService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -56,11 +57,20 @@ class SaveCustomFieldsSchemaRequest extends FormRequest
                 }, $field['options']));
             }
 
+            $requestTypes = [];
+            if (is_array($field['request_types'] ?? null)) {
+                $requestTypes = array_values(array_unique(array_filter(
+                    array_map(static fn (mixed $item): string => is_string($item) ? trim($item) : '', $field['request_types']),
+                    static fn (string $item): bool => $item !== '',
+                )));
+            }
+
             $normalized[] = [
                 'key' => $key,
                 'label' => $label,
                 'type' => is_string($field['type'] ?? null) ? $field['type'] : CustomFieldBuilderService::TYPE_TEXT,
                 'required' => (bool) ($field['required'] ?? false),
+                'request_types' => $requestTypes,
                 'placeholder' => $placeholder,
                 'help_text' => $helpText,
                 'options' => $options,
@@ -83,6 +93,16 @@ class SaveCustomFieldsSchemaRequest extends FormRequest
             'fields.*.label' => ['required', 'string', 'max:120'],
             'fields.*.type' => ['required', 'string', Rule::in(CustomFieldBuilderService::FIELD_TYPES)],
             'fields.*.required' => ['required', 'boolean'],
+            'fields.*.request_types' => ['nullable', 'array', 'max:10'],
+            'fields.*.request_types.*' => [
+                'string',
+                Rule::in([
+                    LeaveRequest::TYPE_LEAVE,
+                    LeaveRequest::TYPE_SICK,
+                    LeaveRequest::TYPE_OFFICIAL_TRAVEL,
+                    LeaveRequest::TYPE_PERMIT,
+                ]),
+            ],
             'fields.*.placeholder' => ['nullable', 'string', 'max:150'],
             'fields.*.help_text' => ['nullable', 'string', 'max:255'],
             'fields.*.options' => ['nullable', 'array', 'max:50'],

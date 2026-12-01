@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Attendance;
 
 use App\Models\AttendancePolicy;
+use App\Models\LeaveRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -36,6 +37,14 @@ class CustomFieldBuilderService
         self::TYPE_FILE,
     ];
 
+    /** @var array<int, string> */
+    public const REQUEST_TYPES = [
+        LeaveRequest::TYPE_LEAVE,
+        LeaveRequest::TYPE_SICK,
+        LeaveRequest::TYPE_OFFICIAL_TRAVEL,
+        LeaveRequest::TYPE_PERMIT,
+    ];
+
     /**
      * @return array{
      *     policy: array{
@@ -49,6 +58,7 @@ class CustomFieldBuilderService
      *     fields: array<int, array<string, mixed>>,
      *     json_schema: array<string, mixed>,
      *     field_type_options: array<int, array{value: string, label: string, description: string}>,
+     *     request_type_options: array<int, array{value: string, label: string}>,
      *     presets: array<int, array{key: string, label: string, description: string, fields: array<int, array<string, mixed>>}>,
      * }
      */
@@ -105,6 +115,12 @@ class CustomFieldBuilderService
                     'label' => 'Lampiran Dokumen',
                     'description' => 'Unggah berkas pendukung seperti surat dokter atau SPT.',
                 ],
+            ],
+            'request_type_options' => [
+                ['value' => LeaveRequest::TYPE_LEAVE, 'label' => 'Cuti'],
+                ['value' => LeaveRequest::TYPE_SICK, 'label' => 'Izin Sakit'],
+                ['value' => LeaveRequest::TYPE_OFFICIAL_TRAVEL, 'label' => 'Dinas Luar / SPT'],
+                ['value' => LeaveRequest::TYPE_PERMIT, 'label' => 'Izin Penting'],
             ],
             'presets' => $this->getPresets(),
         ];
@@ -211,15 +227,20 @@ class CustomFieldBuilderService
     }
 
     /**
-     * Builds Laravel validation rules for `custom_data.*` submissions based on a policy's schema.
+     * Builds Laravel validation rules for `custom_data.*` submissions based on a policy's schema,
+     * optionally scoped to a specific leave request type.
      *
      * @return array<string, array<int, mixed>>
      */
-    public function buildValidationRules(AttendancePolicy $policy, string $prefix = 'custom_data'): array
-    {
-        $fields = $this->normalizeFields(
+    public function buildValidationRules(
+        AttendancePolicy $policy,
+        string $prefix = 'custom_data',
+        ?string $requestType = null,
+    ): array {
+        $allFields = $this->normalizeFields(
             is_array($policy->custom_fields_schema) ? $policy->custom_fields_schema : [],
         );
+        $fields = $this->filterFieldsForRequestType($allFields, $requestType);
 
         /** @var array<string, array<int, mixed>> $rules */
         $rules = [
@@ -270,10 +291,34 @@ class CustomFieldBuilderService
     }
 
     /**
+     * Filters normalized custom fields by leave request type. Fields with empty `request_types`
+     * apply to every request type.
+     *
      * @param  array<int, array<string, mixed>>  $fields
      * @return array<int, array<string, mixed>>
      */
-    private function normalizeFields(array $fields): array
+    public function filterFieldsForRequestType(array $fields, ?string $requestType): array
+    {
+        if ($requestType === null || $requestType === '') {
+            return $fields;
+        }
+
+        return array_values(array_filter(
+            $fields,
+            static function (array $field) use ($requestType): bool {
+                /** @var array<int, string> $allowed */
+                $allowed = is_array($field['request_types'] ?? null) ? $field['request_types'] : [];
+
+                return $allowed === [] || in_array($requestType, $allowed, true);
+            },
+        ));
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $fields
+     * @return array<int, array<string, mixed>>
+     */
+    public function normalizeFields(array $fields): array
     {
         $normalized = [];
 
@@ -313,11 +358,21 @@ class CustomFieldBuilderService
             /** @var array<string, mixed> $rawValidation */
             $rawValidation = is_array($field['validation'] ?? null) ? $field['validation'] : [];
 
+            $requestTypes = [];
+            if (is_array($field['request_types'] ?? null)) {
+                foreach ($field['request_types'] as $reqType) {
+                    if (is_string($reqType) && in_array($reqType, self::REQUEST_TYPES, true) && ! in_array($reqType, $requestTypes, true)) {
+                        $requestTypes[] = $reqType;
+                    }
+                }
+            }
+
             $normalized[] = [
                 'key' => $key,
                 'label' => $label,
                 'type' => $type,
                 'required' => (bool) ($field['required'] ?? false),
+                'request_types' => $requestTypes,
                 'placeholder' => isset($field['placeholder']) && trim((string) $field['placeholder']) !== ''
                     ? trim((string) $field['placeholder'])
                     : null,
@@ -363,6 +418,7 @@ class CustomFieldBuilderService
                         'label' => 'Nama Fasilitas Kesehatan / Dokter',
                         'type' => self::TYPE_TEXT,
                         'required' => true,
+                        'request_types' => [LeaveRequest::TYPE_SICK],
                         'placeholder' => 'Contoh: RSUD Kota / Klinik Pratama',
                         'order' => 0,
                     ],
@@ -371,6 +427,7 @@ class CustomFieldBuilderService
                         'label' => 'Tanggal Terbit Surat Dokter',
                         'type' => self::TYPE_DATE,
                         'required' => true,
+                        'request_types' => [LeaveRequest::TYPE_SICK],
                         'order' => 1,
                     ],
                     [
@@ -378,6 +435,7 @@ class CustomFieldBuilderService
                         'label' => 'Lampiran Surat Keterangan Dokter',
                         'type' => self::TYPE_FILE,
                         'required' => true,
+                        'request_types' => [LeaveRequest::TYPE_SICK],
                         'help_text' => 'Unggah foto atau scan PDF surat keterangan dokter.',
                         'order' => 2,
                     ],
@@ -393,6 +451,7 @@ class CustomFieldBuilderService
                         'label' => 'Nomor Surat Perintah Tugas (SPT)',
                         'type' => self::TYPE_TEXT,
                         'required' => true,
+                        'request_types' => [LeaveRequest::TYPE_OFFICIAL_TRAVEL],
                         'placeholder' => 'Contoh: 094/128/SPT/2026',
                         'order' => 0,
                     ],
@@ -401,6 +460,7 @@ class CustomFieldBuilderService
                         'label' => 'Jenis Penugasan',
                         'type' => self::TYPE_SELECT,
                         'required' => true,
+                        'request_types' => [LeaveRequest::TYPE_OFFICIAL_TRAVEL],
                         'options' => [
                             ['value' => 'dalam_kota', 'label' => 'Dinas Dalam Kota'],
                             ['value' => 'luar_kota', 'label' => 'Dinas Luar Kota'],
@@ -413,6 +473,7 @@ class CustomFieldBuilderService
                         'label' => 'Lokasi Tujuan',
                         'type' => self::TYPE_TEXT,
                         'required' => true,
+                        'request_types' => [LeaveRequest::TYPE_OFFICIAL_TRAVEL],
                         'placeholder' => 'Nama instansi atau kota tujuan',
                         'order' => 2,
                     ],
@@ -421,6 +482,7 @@ class CustomFieldBuilderService
                         'label' => 'Dokumen SPT',
                         'type' => self::TYPE_FILE,
                         'required' => false,
+                        'request_types' => [LeaveRequest::TYPE_OFFICIAL_TRAVEL],
                         'order' => 3,
                     ],
                 ]),
@@ -435,6 +497,7 @@ class CustomFieldBuilderService
                         'label' => 'Kategori Keperluan',
                         'type' => self::TYPE_SELECT,
                         'required' => true,
+                        'request_types' => [LeaveRequest::TYPE_PERMIT],
                         'options' => [
                             ['value' => 'keluarga', 'label' => 'Urusan Keluarga Inti'],
                             ['value' => 'kedukaan', 'label' => 'Berita Duka / Takziah'],
@@ -447,6 +510,7 @@ class CustomFieldBuilderService
                         'label' => 'Nomor Telepon yang Dapat Dihubungi',
                         'type' => self::TYPE_TEXT,
                         'required' => true,
+                        'request_types' => [LeaveRequest::TYPE_PERMIT, LeaveRequest::TYPE_LEAVE],
                         'placeholder' => '08xxxxxxxxxx',
                         'order' => 1,
                     ],
@@ -455,6 +519,7 @@ class CustomFieldBuilderService
                         'label' => 'Uraian Tambahan',
                         'type' => self::TYPE_TEXTAREA,
                         'required' => false,
+                        'request_types' => [LeaveRequest::TYPE_PERMIT],
                         'placeholder' => 'Jelaskan secara ringkas keperluan Anda',
                         'order' => 2,
                     ],

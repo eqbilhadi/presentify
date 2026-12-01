@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\AttendancePolicy;
+use App\Models\LeaveRequest;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Tenant;
@@ -271,5 +272,49 @@ it('validates saves resets and builds dynamic validation rules and json schema f
 
     tenancy()->initialize($tenant);
     expect($policy->fresh()?->custom_fields_schema)->toBeNull();
+    tenancy()->end();
+});
+
+it('scopes custom fields and dynamic validation rules by leave request type', function () use (&$createdTenants) {
+    $tenant = createCustomFieldTestTenant($createdTenants, 'cfscope');
+    $admin = attachCustomFieldUser($tenant, 'admin_tenant');
+    $policy = seedSampleAttendancePolicy($tenant);
+
+    $this->actingAs($admin)
+        ->withoutMiddleware(ScopeSessions::class)
+        ->put("http://{$tenant->slug}.presentify.test/policies/{$policy->id}/custom-fields", [
+            'fields' => [
+                [
+                    'key' => 'nomor_spt',
+                    'label' => 'Nomor SPT',
+                    'type' => 'text',
+                    'required' => true,
+                    'request_types' => [LeaveRequest::TYPE_OFFICIAL_TRAVEL],
+                    'order' => 0,
+                ],
+                [
+                    'key' => 'kontak_darurat',
+                    'label' => 'Kontak Darurat',
+                    'type' => 'text',
+                    'required' => true,
+                    'request_types' => [],
+                    'order' => 1,
+                ],
+            ],
+        ])
+        ->assertRedirect("http://{$tenant->slug}.presentify.test/policies/{$policy->id}/custom-fields");
+
+    tenancy()->initialize($tenant);
+    $policy->refresh();
+
+    /** @var CustomFieldBuilderService $service */
+    $service = app(CustomFieldBuilderService::class);
+
+    $sickRules = $service->buildValidationRules($policy, 'custom_data', LeaveRequest::TYPE_SICK);
+    expect($sickRules)->toHaveKeys(['custom_data', 'custom_data.kontak_darurat'])
+        ->not->toHaveKey('custom_data.nomor_spt');
+
+    $travelRules = $service->buildValidationRules($policy, 'custom_data', LeaveRequest::TYPE_OFFICIAL_TRAVEL);
+    expect($travelRules)->toHaveKeys(['custom_data', 'custom_data.kontak_darurat', 'custom_data.nomor_spt']);
     tenancy()->end();
 });

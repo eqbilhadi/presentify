@@ -76,7 +76,11 @@ class ApprovalExecutionService
 
         $policy = $this->policyManagementService->resolvePolicyForMember($requester);
         $rawCustomData = is_array($data['custom_data'] ?? null) ? $data['custom_data'] : [];
-        $validatedCustomData = $this->validateCustomFields($policy, $rawCustomData);
+        $validatedCustomData = $this->validateCustomFields(
+            $policy,
+            $rawCustomData,
+            (string) $data['request_type'],
+        );
 
         $workflow = $this->workflowDefinitionService->resolveWorkflowForMember(
             $requester,
@@ -535,7 +539,7 @@ class ApprovalExecutionService
         $roleNames = Role::query()->pluck('name', 'id')->all();
 
         $customFields = $policy instanceof AttendancePolicy && is_array($policy->custom_fields_schema)
-            ? array_values($policy->custom_fields_schema)
+            ? $this->customFieldBuilderService->normalizeFields($policy->custom_fields_schema)
             : [];
 
         return [
@@ -585,13 +589,23 @@ class ApprovalExecutionService
      * @param  array<string, mixed>  $rawCustomData
      * @return array<string, mixed>
      */
-    private function validateCustomFields(?AttendancePolicy $policy, array $rawCustomData): array
-    {
+    private function validateCustomFields(
+        ?AttendancePolicy $policy,
+        array $rawCustomData,
+        ?string $requestType = null,
+    ): array {
         if (! $policy instanceof AttendancePolicy || ! is_array($policy->custom_fields_schema) || $policy->custom_fields_schema === []) {
             return [];
         }
 
-        $rules = $this->customFieldBuilderService->buildValidationRules($policy, 'custom_data');
+        $normalized = $this->customFieldBuilderService->normalizeFields($policy->custom_fields_schema);
+        $scopedFields = $this->customFieldBuilderService->filterFieldsForRequestType($normalized, $requestType);
+
+        if ($scopedFields === []) {
+            return [];
+        }
+
+        $rules = $this->customFieldBuilderService->buildValidationRules($policy, 'custom_data', $requestType);
 
         /** @var array{custom_data?: array<string, mixed>} $validated */
         $validated = Validator::make(['custom_data' => $rawCustomData], $rules)->validate();

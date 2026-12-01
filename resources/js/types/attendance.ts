@@ -85,6 +85,12 @@ export type CustomFieldType =
     | 'checkbox'
     | 'file';
 
+export type PolicyLeaveRequestType =
+    | 'leave'
+    | 'sick'
+    | 'official_travel'
+    | 'permit';
+
 export type CustomFieldOption = {
     value: string;
     label: string;
@@ -101,6 +107,7 @@ export type CustomFieldDefinition = {
     label: string;
     type: CustomFieldType;
     required: boolean;
+    request_types?: PolicyLeaveRequestType[];
     placeholder: string | null;
     help_text: string | null;
     options: CustomFieldOption[];
@@ -127,6 +134,7 @@ export type CustomFieldSchemaEditorData = {
     fields: CustomFieldDefinition[];
     json_schema: Record<string, unknown>;
     field_type_options: PolicyOptionItem[];
+    request_type_options: { value: PolicyLeaveRequestType; label: string }[];
     presets: CustomFieldPreset[];
 };
 

@@ -585,3 +585,87 @@ it('handles rejection cascading, requester auto-skip, self-approval block, and c
     expect($cancelable->approvals()->where('status', Approval::STATUS_CANCELLED)->count())->toBe(2);
     tenancy()->end();
 });
+
+it('only enforces custom fields scoped to the selected leave request type during submission', function () use (&$createdTenants) {
+    $tenant = createApprovalExecTenant($createdTenants, 'apscope');
+    $baseUrl = "http://{$tenant->slug}.presentify.test";
+
+    tenancy()->initialize($tenant);
+    $unit = Unit::query()->create(['name' => 'Unit Teknis', 'code' => 'UT', 'is_active' => true]);
+
+    AttendancePolicy::query()->create([
+        'name' => 'Kebijakan Scoped',
+        'code' => 'POL-SC',
+        'work_pattern' => AttendancePolicy::PATTERN_FIXED,
+        'rules_json' => ['working_days' => [1, 2, 3, 4, 5]],
+        'custom_fields_schema' => [
+            [
+                'key' => 'nomor_spt',
+                'label' => 'Nomor SPT',
+                'type' => 'text',
+                'required' => true,
+                'request_types' => [LeaveRequest::TYPE_OFFICIAL_TRAVEL],
+                'order' => 0,
+            ],
+        ],
+        'priority' => 10,
+        'is_default' => true,
+        'is_active' => true,
+    ]);
+    tenancy()->end();
+
+    $leader = attachApprovalMember($tenant, 'Pimpinan Teknis', 'verifier', $unit);
+    $staff = attachApprovalMember($tenant, 'Staf Teknis', 'member', $unit);
+
+    tenancy()->initialize($tenant);
+    $unit->update(['leader_member_id' => $leader['member']->id]);
+
+    Workflow::query()->create([
+        'name' => 'Alur 1 Tahap',
+        'code' => 'WF-1STEP',
+        'target_type' => Workflow::TARGET_LEAVE_REQUEST,
+        'steps_json' => [
+            [
+                'step' => 1,
+                'name' => 'Persetujuan Atasan',
+                'approver_type' => Workflow::APPROVER_UNIT_LEADER,
+                'allow_delegation' => true,
+                'auto_skip_if_requester_is_approver' => true,
+            ],
+        ],
+        'priority' => 10,
+        'is_default' => true,
+        'is_active' => true,
+    ]);
+    tenancy()->end();
+
+    // Submitting sick leave does NOT require nomor_spt (scoped to official_travel only).
+    $this->actingAs($staff['user'])
+        ->withoutMiddleware(ScopeSessions::class)
+        ->post("{$baseUrl}/leave-requests", [
+            'request_type' => LeaveRequest::TYPE_SICK,
+            'start_date' => '2026-12-10',
+            'end_date' => '2026-12-10',
+            'reason' => 'Demam dan butuh istirahat di rumah.',
+            'custom_data' => [],
+        ])
+        ->assertRedirect("{$baseUrl}/leave-requests");
+
+    tenancy()->initialize($tenant);
+    $sickLeave = LeaveRequest::query()->firstOrFail();
+    expect($sickLeave->request_type)->toBe(LeaveRequest::TYPE_SICK)
+        ->and($sickLeave->custom_data)->toBeNull();
+    tenancy()->end();
+
+    // Submitting official travel MUST enforce required nomor_spt.
+    $this->actingAs($staff['user'])
+        ->withoutMiddleware(ScopeSessions::class)
+        ->post("{$baseUrl}/leave-requests", [
+            'request_type' => LeaveRequest::TYPE_OFFICIAL_TRAVEL,
+            'start_date' => '2026-12-11',
+            'end_date' => '2026-12-12',
+            'reason' => 'Perjalanan dinas koordinasi pusat.',
+            'custom_data' => [],
+        ])
+        ->assertSessionHasErrors(['custom_data.nomor_spt']);
+});

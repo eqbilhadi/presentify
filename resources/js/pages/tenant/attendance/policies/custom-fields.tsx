@@ -17,6 +17,7 @@ import {
 import { useMemo, useState } from 'react';
 import {
     DynamicFormRenderer,
+    filterCustomFieldsByRequestType,
     type DynamicFormValues,
 } from '@/components/attendance/dynamic-form-renderer';
 import InputError from '@/components/input-error';
@@ -54,6 +55,7 @@ import type {
     CustomFieldPreset,
     CustomFieldSchemaEditorData,
     CustomFieldType,
+    PolicyLeaveRequestType,
 } from '@/types';
 
 type Props = {
@@ -142,12 +144,16 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
     const form = useForm<SchemaFormState>({
         fields: editor.fields.map((field) => ({
             ...field,
+            request_types: field.request_types ?? [],
             options: field.options.map((opt) => ({ ...opt })),
             validation: { ...field.validation },
         })),
     });
 
     const [previewTab, setPreviewTab] = useState<'form' | 'schema'>('form');
+    const [previewRequestType, setPreviewRequestType] = useState<
+        'all' | PolicyLeaveRequestType
+    >('all');
     const [previewValues, setPreviewValues] = useState<DynamicFormValues>({});
     const [previewErrors, setPreviewErrors] = useState<
         Record<string, string | undefined>
@@ -165,6 +171,26 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
         [form.data.fields],
     );
 
+    const previewFields = useMemo(
+        () =>
+            filterCustomFieldsByRequestType(
+                form.data.fields,
+                previewRequestType,
+            ),
+        [form.data.fields, previewRequestType],
+    );
+
+    const requestTypeLabelMap = useMemo(
+        () =>
+            Object.fromEntries(
+                editor.request_type_options.map((opt) => [
+                    opt.value,
+                    opt.label,
+                ]),
+            ),
+        [editor.request_type_options],
+    );
+
     const errorMap = form.errors as Record<string, string | undefined>;
 
     function addField() {
@@ -176,6 +202,7 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                 label: `Field Tambahan ${nextIndex}`,
                 type: 'text',
                 required: false,
+                request_types: [],
                 placeholder: null,
                 help_text: null,
                 options: [],
@@ -191,6 +218,7 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
             'fields',
             preset.fields.map((field, index) => ({
                 ...field,
+                request_types: field.request_types ?? [],
                 options: field.options.map((opt) => ({ ...opt })),
                 validation: { ...field.validation },
                 order: index,
@@ -199,6 +227,24 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
         setPreviewValues({});
         setPreviewErrors({});
         setPreviewValidFeedback(null);
+    }
+
+    function toggleFieldRequestType(
+        index: number,
+        requestType: PolicyLeaveRequestType,
+        checked: boolean,
+    ) {
+        const field = form.data.fields[index];
+        if (!field) {
+            return;
+        }
+
+        const current = field.request_types ?? [];
+        const next = checked
+            ? Array.from(new Set([...current, requestType]))
+            : current.filter((item) => item !== requestType);
+
+        updateField(index, { request_types: next });
     }
 
     function updateField(index: number, patch: Partial<CustomFieldDefinition>) {
@@ -218,8 +264,8 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
             nextType === 'select' && current.options.length === 0
                 ? [{ value: 'opsi_1', label: 'Opsi 1' }]
                 : nextType === 'select'
-                  ? current.options
-                  : [];
+                    ? current.options
+                    : [];
 
         updateField(index, {
             type: nextType,
@@ -327,7 +373,7 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
         event.preventDefault();
         const nextErrors: Record<string, string | undefined> = {};
 
-        for (const field of form.data.fields) {
+        for (const field of previewFields) {
             const val = previewValues[field.key];
             const isEmpty =
                 val === undefined ||
@@ -559,7 +605,7 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                         className="space-y-4 rounded-lg border bg-card p-4"
                                     >
                                         <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
-                                            <div className="flex items-center gap-2">
+                                            <div className="flex flex-wrap items-center gap-2">
                                                 <Badge
                                                     variant="secondary"
                                                     className="tabular-nums"
@@ -573,6 +619,26 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                                 <span className="font-mono text-xs text-muted-foreground">
                                                     {field.key}
                                                 </span>
+                                                <Badge
+                                                    variant="outline"
+                                                    className="text-[11px]"
+                                                >
+                                                    {(field.request_types ?? [])
+                                                        .length === 0
+                                                        ? 'Semua Jenis'
+                                                        : (
+                                                            field.request_types ??
+                                                            []
+                                                        )
+                                                            .map(
+                                                                (reqType) =>
+                                                                    requestTypeLabelMap[
+                                                                    reqType
+                                                                    ] ??
+                                                                    reqType,
+                                                            )
+                                                            .join(', ')}
+                                                </Badge>
                                             </div>
 
                                             {canUpdate && (
@@ -601,7 +667,7 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                                             index ===
                                                             form.data.fields
                                                                 .length -
-                                                                1
+                                                            1
                                                         }
                                                         onClick={() =>
                                                             moveField(index, 1)
@@ -656,16 +722,16 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                                                 'field_',
                                                             ) ||
                                                             field.key ===
-                                                                toSnakeKey(
-                                                                    field.label,
-                                                                );
+                                                            toSnakeKey(
+                                                                field.label,
+                                                            );
                                                         updateField(index, {
                                                             label: nextLabel,
                                                             ...(shouldAutoKey &&
-                                                            generatedKey !== ''
+                                                                generatedKey !== ''
                                                                 ? {
-                                                                      key: generatedKey,
-                                                                  }
+                                                                    key: generatedKey,
+                                                                }
                                                                 : {}),
                                                         });
                                                     }}
@@ -674,7 +740,7 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                                 <InputError
                                                     message={
                                                         errorMap[
-                                                            `fields.${index}.label`
+                                                        `fields.${index}.label`
                                                         ]
                                                     }
                                                 />
@@ -702,7 +768,7 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                                 <InputError
                                                     message={
                                                         errorMap[
-                                                            `fields.${index}.key`
+                                                        `fields.${index}.key`
                                                         ]
                                                     }
                                                 />
@@ -824,13 +890,13 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                                                         event
                                                                             .target
                                                                             .value ===
-                                                                        ''
+                                                                            ''
                                                                             ? null
                                                                             : Number(
-                                                                                  event
-                                                                                      .target
-                                                                                      .value,
-                                                                              ),
+                                                                                event
+                                                                                    .target
+                                                                                    .value,
+                                                                            ),
                                                                 },
                                                             })
                                                         }
@@ -859,13 +925,13 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                                                         event
                                                                             .target
                                                                             .value ===
-                                                                        ''
+                                                                            ''
                                                                             ? null
                                                                             : Number(
-                                                                                  event
-                                                                                      .target
-                                                                                      .value,
-                                                                              ),
+                                                                                event
+                                                                                    .target
+                                                                                    .value,
+                                                                            ),
                                                                 },
                                                             })
                                                         }
@@ -873,7 +939,7 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                                     <InputError
                                                         message={
                                                             errorMap[
-                                                                `fields.${index}.validation.max`
+                                                            `fields.${index}.validation.max`
                                                             ]
                                                         }
                                                     />
@@ -993,31 +1059,93 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                                 <InputError
                                                     message={
                                                         errorMap[
-                                                            `fields.${index}.options`
+                                                        `fields.${index}.options`
                                                         ]
                                                     }
                                                 />
                                             </div>
                                         )}
 
-                                        <div className="flex items-center gap-2 pt-1">
-                                            <Checkbox
-                                                id={`field-required-${index}`}
-                                                checked={field.required}
-                                                disabled={!canUpdate}
-                                                onCheckedChange={(checked) =>
-                                                    updateField(index, {
-                                                        required:
-                                                            checked === true,
-                                                    })
-                                                }
-                                            />
-                                            <Label
-                                                htmlFor={`field-required-${index}`}
-                                                className="cursor-pointer font-normal"
-                                            >
-                                                Wajib diisi oleh pengaju izin
-                                            </Label>
+                                        <div className="space-y-3 pt-1">
+                                            <div className="space-y-2 rounded-md border bg-muted/20 p-3">
+                                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                                    <Label className="text-xs font-medium">
+                                                        Berlaku untuk Jenis
+                                                        Pengajuan
+                                                    </Label>
+                                                    <span className="text-[11px] text-muted-foreground">
+                                                        Kosongkan semua centang
+                                                        agar tampil di seluruh
+                                                        jenis
+                                                    </span>
+                                                </div>
+                                                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                                                    {editor.request_type_options.map(
+                                                        (option) => {
+                                                            const checked = (
+                                                                field.request_types ??
+                                                                []
+                                                            ).includes(
+                                                                option.value,
+                                                            );
+                                                            return (
+                                                                <label
+                                                                    key={`${index}-req-${option.value}`}
+                                                                    className="flex cursor-pointer items-center gap-2 rounded border bg-background px-2.5 py-1.5 text-xs"
+                                                                >
+                                                                    <Checkbox
+                                                                        checked={
+                                                                            checked
+                                                                        }
+                                                                        disabled={
+                                                                            !canUpdate
+                                                                        }
+                                                                        onCheckedChange={(
+                                                                            state,
+                                                                        ) =>
+                                                                            toggleFieldRequestType(
+                                                                                index,
+                                                                                option.value,
+                                                                                state ===
+                                                                                true,
+                                                                            )
+                                                                        }
+                                                                    />
+                                                                    <span>
+                                                                        {
+                                                                            option.label
+                                                                        }
+                                                                    </span>
+                                                                </label>
+                                                            );
+                                                        },
+                                                    )}
+                                                </div>
+                                            </div>
+
+                                            <div className="flex items-center gap-2">
+                                                <Checkbox
+                                                    id={`field-required-${index}`}
+                                                    checked={field.required}
+                                                    disabled={!canUpdate}
+                                                    onCheckedChange={(
+                                                        checked,
+                                                    ) =>
+                                                        updateField(index, {
+                                                            required:
+                                                                checked ===
+                                                                true,
+                                                        })
+                                                    }
+                                                />
+                                                <Label
+                                                    htmlFor={`field-required-${index}`}
+                                                    className="cursor-pointer font-normal"
+                                                >
+                                                    Wajib diisi oleh pengaju
+                                                    izin
+                                                </Label>
+                                            </div>
                                         </div>
                                     </div>
                                 ))}
@@ -1040,11 +1168,10 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                     role="tab"
                                     aria-selected={previewTab === 'form'}
                                     onClick={() => setPreviewTab('form')}
-                                    className={`flex min-h-8 items-center justify-center gap-1.5 rounded px-2 text-xs font-medium transition-colors ${
-                                        previewTab === 'form'
+                                    className={`flex min-h-8 items-center justify-center gap-1.5 rounded px-2 text-xs font-medium transition-colors ${previewTab === 'form'
                                             ? 'bg-background text-foreground shadow-xs'
                                             : 'text-muted-foreground hover:text-foreground'
-                                    }`}
+                                        }`}
                                 >
                                     <Eye
                                         className="size-3.5"
@@ -1057,11 +1184,10 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                     role="tab"
                                     aria-selected={previewTab === 'schema'}
                                     onClick={() => setPreviewTab('schema')}
-                                    className={`flex min-h-8 items-center justify-center gap-1.5 rounded px-2 text-xs font-medium transition-colors ${
-                                        previewTab === 'schema'
+                                    className={`flex min-h-8 items-center justify-center gap-1.5 rounded px-2 text-xs font-medium transition-colors ${previewTab === 'schema'
                                             ? 'bg-background text-foreground shadow-xs'
                                             : 'text-muted-foreground hover:text-foreground'
-                                    }`}
+                                        }`}
                                 >
                                     <FileJson
                                         className="size-3.5"
@@ -1077,23 +1203,75 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                 onSubmit={handlePreviewSubmit}
                                 className="space-y-4"
                             >
-                                <DynamicFormRenderer
-                                    fields={form.data.fields}
-                                    values={previewValues}
-                                    errors={previewErrors}
-                                    idPrefix="preview-field"
-                                    onChange={(key, value) => {
-                                        setPreviewValues((prev) => ({
-                                            ...prev,
-                                            [key]: value,
-                                        }));
-                                        setPreviewErrors((prev) => ({
-                                            ...prev,
-                                            [key]: undefined,
-                                        }));
-                                        setPreviewValidFeedback(null);
-                                    }}
-                                />
+                                <div className="space-y-1.5">
+                                    <Label
+                                        htmlFor="preview-request-type"
+                                        className="text-xs"
+                                    >
+                                        Simulasi Jenis Pengajuan
+                                    </Label>
+                                    <Select
+                                        value={previewRequestType}
+                                        onValueChange={(value) => {
+                                            setPreviewRequestType(
+                                                value as
+                                                | 'all'
+                                                | PolicyLeaveRequestType,
+                                            );
+                                            setPreviewErrors({});
+                                            setPreviewValidFeedback(null);
+                                        }}
+                                    >
+                                        <SelectTrigger
+                                            id="preview-request-type"
+                                            className="w-full"
+                                        >
+                                            <SelectValue placeholder="Pilih jenis pengajuan" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="all">
+                                                Semua Jenis Pengajuan
+                                            </SelectItem>
+                                            {editor.request_type_options.map(
+                                                (option) => (
+                                                    <SelectItem
+                                                        key={option.value}
+                                                        value={option.value}
+                                                    >
+                                                        {option.label}
+                                                    </SelectItem>
+                                                ),
+                                            )}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+
+                                {form.data.fields.length > 0 &&
+                                    previewFields.length === 0 ? (
+                                    <div className="rounded-md border border-dashed bg-muted/20 px-4 py-6 text-center text-xs text-muted-foreground">
+                                        Tidak ada field tambahan untuk jenis
+                                        pengajuan ini. Pegawai cukup mengisi
+                                        formulir standar.
+                                    </div>
+                                ) : (
+                                    <DynamicFormRenderer
+                                        fields={previewFields}
+                                        values={previewValues}
+                                        errors={previewErrors}
+                                        idPrefix="preview-field"
+                                        onChange={(key, value) => {
+                                            setPreviewValues((prev) => ({
+                                                ...prev,
+                                                [key]: value,
+                                            }));
+                                            setPreviewErrors((prev) => ({
+                                                ...prev,
+                                                [key]: undefined,
+                                            }));
+                                            setPreviewValidFeedback(null);
+                                        }}
+                                    />
+                                )}
 
                                 {previewValidFeedback && (
                                     <Alert>
@@ -1107,7 +1285,7 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                     </Alert>
                                 )}
 
-                                {form.data.fields.length > 0 && (
+                                {previewFields.length > 0 && (
                                     <Button
                                         type="submit"
                                         variant="outline"

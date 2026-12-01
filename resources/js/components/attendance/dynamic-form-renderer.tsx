@@ -9,12 +9,27 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import type { CustomFieldDefinition } from '@/types';
+import type { CustomFieldDefinition, PolicyLeaveRequestType } from '@/types';
 
 export type DynamicFormValues = Record<
     string,
     string | number | boolean | null
 >;
+
+export function filterCustomFieldsByRequestType(
+    fields: CustomFieldDefinition[],
+    requestType?: PolicyLeaveRequestType | 'all',
+): CustomFieldDefinition[] {
+    if (!requestType || requestType === 'all') {
+        return fields;
+    }
+
+    return fields.filter((field) => {
+        const scopedTypes = field.request_types ?? [];
+
+        return scopedTypes.length === 0 || scopedTypes.includes(requestType);
+    });
+}
 
 type DynamicFormRendererProps = {
     fields: CustomFieldDefinition[];
