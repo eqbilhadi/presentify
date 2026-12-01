@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Concerns\Auditable;
 use App\Observers\UnitObserver;
 use App\Services\Organization\UnitHierarchyService;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
@@ -30,6 +31,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[ObservedBy([UnitObserver::class])]
 class Unit extends Model
 {
+    use Auditable;
+
     protected $table = 'org_units';
 
     protected $fillable = [

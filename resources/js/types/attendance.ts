@@ -129,3 +129,84 @@ export type CustomFieldSchemaEditorData = {
     field_type_options: PolicyOptionItem[];
     presets: CustomFieldPreset[];
 };
+
+export type AttendanceStatus =
+    | 'present'
+    | 'late'
+    | 'early_leave'
+    | 'absent'
+    | 'leave'
+    | 'holiday';
+
+export type AttendanceReportRecord = {
+    id: number;
+    attendance_date: string;
+    member_id: number;
+    member_name: string;
+    member_nip: string | null;
+    unit_name: string;
+    policy_name: string;
+    work_pattern: string;
+    status: AttendanceStatus;
+    status_label: string;
+    check_in_at: string | null;
+    check_out_at: string | null;
+    check_in_method: string | null;
+    check_in_method_label: string;
+    late_minutes: number;
+    early_leave_minutes: number;
+    worked_minutes: number;
+    fraud_score: number | null;
+    is_offline_sync: boolean;
+    notes: string | null;
+};
+
+export type AttendanceReportPagination = {
+    current_page: number;
+    last_page: number;
+    per_page: number;
+    total: number;
+    from: number | null;
+    to: number | null;
+};
+
+export type AttendanceReportSummary = {
+    total_records: number;
+    present_count: number;
+    late_count: number;
+    leave_count: number;
+    absent_count: number;
+    on_time_rate: number;
+    total_late_minutes: number;
+    average_worked_minutes: number;
+};
+
+export type AttendanceUnitBreakdownItem = {
+    unit_id: number | null;
+    unit_name: string;
+    total: number;
+    present: number;
+    late: number;
+    leave_or_absent: number;
+    total_late_minutes: number;
+    on_time_rate: number;
+};
+
+export type AttendanceReportColumnOption = {
+    key: string;
+    label: string;
+};
+
+export type AttendanceReportMemberOption = {
+    id: number;
+    name: string;
+    nip: string | null;
+};
+
+export type AttendanceReportUnitOption = {
+    id: number;
+    name: string;
+    code: string | null;
+    depth: number;
+    path: string;
+};

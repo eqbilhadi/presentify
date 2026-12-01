@@ -1,0 +1,1158 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Workflow;
+
+use App\Models\Approval;
+use App\Models\AttendancePolicy;
+use App\Models\Delegation;
+use App\Models\LeaveRequest;
+use App\Models\Member;
+use App\Models\Role;
+use App\Models\Unit;
+use App\Models\User;
+use App\Models\Workflow;
+use App\Services\Attendance\CustomFieldBuilderService;
+use App\Services\Attendance\PolicyManagementService;
+use App\Services\Organization\DelegationService;
+use App\Services\Organization\UnitHierarchyService;
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
+
+class ApprovalExecutionService
+{
+    public function __construct(
+        private readonly WorkflowDefinitionService $workflowDefinitionService,
+        private readonly PolicyManagementService $policyManagementService,
+        private readonly CustomFieldBuilderService $customFieldBuilderService,
+        private readonly DelegationService $delegationService,
+        private readonly UnitHierarchyService $unitHierarchyService,
+    ) {}
+
+    public function resolveActiveMemberForUser(User $user): Member
+    {
+        $member = Member::findActiveForUser($user);
+
+        if (! $member instanceof Member) {
+            throw ValidationException::withMessages([
+                'member' => 'Akun Anda belum terhubung sebagai pegawai aktif pada instansi ini.',
+            ]);
+        }
+
+        return $member;
+    }
+
+    /**
+     * @param  array{
+     *     request_type: string,
+     *     start_date: string,
+     *     end_date: string,
+     *     reason: string,
+     *     custom_data?: array<string, mixed>|null,
+     * }  $data
+     */
+    public function submitLeaveRequest(Member $requester, array $data, ?CarbonInterface $at = null): LeaveRequest
+    {
+        if (! $requester->is_active || $requester->status !== 'active') {
+            throw ValidationException::withMessages([
+                'member' => 'Hanya pegawai aktif yang dapat mengajukan izin atau cuti.',
+            ]);
+        }
+
+        $now = $at !== null ? CarbonImmutable::instance($at) : CarbonImmutable::now();
+        $startDate = CarbonImmutable::parse($data['start_date'])->startOfDay();
+        $endDate = CarbonImmutable::parse($data['end_date'])->startOfDay();
+
+        if ($endDate->lessThan($startDate)) {
+            throw ValidationException::withMessages([
+                'end_date' => 'Tanggal selesai tidak boleh lebih awal daripada tanggal mulai.',
+            ]);
+        }
+
+        $policy = $this->policyManagementService->resolvePolicyForMember($requester);
+        $rawCustomData = is_array($data['custom_data'] ?? null) ? $data['custom_data'] : [];
+        $validatedCustomData = $this->validateCustomFields($policy, $rawCustomData);
+
+        $workflow = $this->workflowDefinitionService->resolveWorkflowForMember(
+            $requester,
+            Workflow::TARGET_LEAVE_REQUEST,
+        );
+
+        if (! $workflow instanceof Workflow || $workflow->steps_json === []) {
+            throw ValidationException::withMessages([
+                'workflow' => 'Belum ada alur persetujuan aktif untuk unit atau instansi Anda.',
+            ]);
+        }
+
+        $requester->loadMissing(['unit.parent']);
+
+        return DB::transaction(function () use (
+            $requester,
+            $policy,
+            $workflow,
+            $data,
+            $startDate,
+            $endDate,
+            $validatedCustomData,
+            $now,
+        ): LeaveRequest {
+            /** @var LeaveRequest $leaveRequest */
+            $leaveRequest = LeaveRequest::query()->create([
+                'member_id' => $requester->id,
+                'unit_id' => $requester->unit_id,
+                'policy_id' => $policy?->id,
+                'workflow_id' => $workflow->id,
+                'request_type' => (string) $data['request_type'],
+                'start_date' => $startDate->toDateString(),
+                'end_date' => $endDate->toDateString(),
+                'total_days' => (int) $startDate->diffInDays($endDate) + 1,
+                'reason' => trim((string) $data['reason']),
+                'custom_data' => $validatedCustomData === [] ? null : $validatedCustomData,
+                'status' => LeaveRequest::STATUS_PENDING,
+                'current_step' => 1,
+                'submitted_at' => $now,
+            ]);
+
+            $this->createApprovalSteps($leaveRequest, $requester, $workflow, $now);
+
+            $firstPending = $leaveRequest->approvals()
+                ->where('status', Approval::STATUS_PENDING)
+                ->orderBy('step_order')
+                ->first();
+
+            if ($firstPending instanceof Approval) {
+                $leaveRequest->update(['current_step' => $firstPending->step_order]);
+            } else {
+                $leaveRequest->update([
+                    'status' => LeaveRequest::STATUS_APPROVED,
+                    'current_step' => count($workflow->steps_json),
+                    'decided_at' => $now,
+                ]);
+            }
+
+            return $leaveRequest->refresh()->load([
+                'member:id,name,nip,position,unit_id',
+                'unit:id,name,code,path,depth,parent_id,leader_member_id',
+                'policy:id,name,code,custom_fields_schema',
+                'workflow:id,name,code,steps_json',
+                'approvals.assignedMember:id,name,nip,position',
+                'approvals.actedByMember:id,name,nip,position',
+                'approvals.delegation:id,from_member_id,to_member_id,unit_id',
+                'approvals.delegation.fromMember:id,name',
+                'approvals.approverRole:id,name',
+            ]);
+        });
+    }
+
+    public function cancelLeaveRequest(Member $actor, LeaveRequest $leaveRequest, ?CarbonInterface $at = null): LeaveRequest
+    {
+        if ($leaveRequest->member_id !== $actor->id) {
+            throw ValidationException::withMessages([
+                'leave_request' => 'Anda hanya dapat membatalkan pengajuan milik Anda sendiri.',
+            ]);
+        }
+
+        if (! in_array($leaveRequest->status, [LeaveRequest::STATUS_PENDING, LeaveRequest::STATUS_DRAFT], true)) {
+            throw ValidationException::withMessages([
+                'leave_request' => 'Hanya pengajuan berstatus menunggu yang dapat dibatalkan.',
+            ]);
+        }
+
+        $now = $at !== null ? CarbonImmutable::instance($at) : CarbonImmutable::now();
+
+        return DB::transaction(function () use ($leaveRequest, $now): LeaveRequest {
+            $leaveRequest->approvals()
+                ->where('status', Approval::STATUS_PENDING)
+                ->update([
+                    'status' => Approval::STATUS_CANCELLED,
+                    'decision_notes' => 'Pengajuan dibatalkan oleh pemohon.',
+                    'acted_at' => $now,
+                ]);
+
+            $leaveRequest->update([
+                'status' => LeaveRequest::STATUS_CANCELLED,
+                'decided_at' => $now,
+            ]);
+
+            return $leaveRequest->refresh();
+        });
+    }
+
+    public function processDecision(
+        Member $actor,
+        Approval $approval,
+        string $action,
+        ?string $notes = null,
+        ?CarbonInterface $at = null,
+    ): Approval {
+        if (! in_array($action, ['approve', 'reject'], true)) {
+            throw ValidationException::withMessages([
+                'action' => 'Tindakan persetujuan harus berupa approve atau reject.',
+            ]);
+        }
+
+        $trimmedNotes = $notes !== null && trim($notes) !== '' ? trim($notes) : null;
+        if ($action === 'reject' && ($trimmedNotes === null || mb_strlen($trimmedNotes) < 3)) {
+            throw ValidationException::withMessages([
+                'decision_notes' => 'Alasan penolakan wajib diisi minimal 3 karakter.',
+            ]);
+        }
+
+        $now = $at !== null ? CarbonImmutable::instance($at) : CarbonImmutable::now();
+
+        return DB::transaction(function () use ($actor, $approval, $action, $trimmedNotes, $now): Approval {
+            $freshApproval = Approval::query()
+                ->with(['workflow', 'approvable'])
+                ->lockForUpdate()
+                ->findOrFail($approval->id);
+
+            $authorization = $this->canMemberActOnApproval($actor, $freshApproval, $now);
+
+            if (! $authorization['authorized']) {
+                throw ValidationException::withMessages([
+                    'decision' => $authorization['reason'] ?? 'Anda tidak berwenang memproses langkah persetujuan ini.',
+                ]);
+            }
+
+            $freshApproval->update([
+                'status' => $action === 'approve' ? Approval::STATUS_APPROVED : Approval::STATUS_REJECTED,
+                'acted_by_member_id' => $actor->id,
+                'delegation_id' => $authorization['delegation']?->id,
+                'decision_notes' => $trimmedNotes,
+                'acted_at' => $now,
+            ]);
+
+            $approvable = $freshApproval->approvable;
+
+            if ($approvable instanceof LeaveRequest) {
+                $this->advanceLeaveRequestAfterDecision($approvable, $freshApproval, $action, $now);
+            }
+
+            return $freshApproval->refresh()->load([
+                'workflow:id,name,code,steps_json',
+                'assignedMember:id,name,nip,position',
+                'actedByMember:id,name,nip,position',
+                'delegation:id,from_member_id,to_member_id,unit_id',
+                'delegation.fromMember:id,name',
+                'approverRole:id,name',
+                'approvable',
+            ]);
+        });
+    }
+
+    /**
+     * @return array{
+     *     authorized: bool,
+     *     via_delegation: bool,
+     *     delegation: Delegation|null,
+     *     reason: string|null,
+     * }
+     */
+    public function canMemberActOnApproval(Member $actor, Approval $approval, ?CarbonInterface $at = null): array
+    {
+        if (! $actor->is_active || $actor->status !== 'active') {
+            return $this->deny('Keanggotaan Anda tidak aktif pada instansi ini.');
+        }
+
+        if ($approval->status !== Approval::STATUS_PENDING) {
+            return $this->deny('Langkah persetujuan ini sudah diproses atau dibatalkan.');
+        }
+
+        $point = $at !== null ? CarbonImmutable::instance($at) : CarbonImmutable::now();
+        $approval->loadMissing(['workflow', 'approvable']);
+        $approvable = $approval->approvable;
+
+        if ($approvable instanceof LeaveRequest) {
+            if ($approvable->status !== LeaveRequest::STATUS_PENDING) {
+                return $this->deny('Pengajuan ini sudah tidak berstatus menunggu keputusan.');
+            }
+
+            if ($approval->step_order !== $approvable->current_step) {
+                return $this->deny('Langkah persetujuan ini belum aktif menunggu giliran.');
+            }
+
+            if ($approvable->member_id === $actor->id) {
+                return $this->deny('Anda tidak dapat menyetujui atau menolak pengajuan Anda sendiri.');
+            }
+
+            $approvable->loadMissing('member:id,unit_id');
+            $targetUnitId = $approvable->unit_id ?? $approvable->member->unit_id;
+        } else {
+            $targetUnitId = null;
+        }
+
+        return $this->resolveStepAuthorization($actor, $approval, $targetUnitId, $point);
+    }
+
+    /**
+     * @return array{
+     *     current_member: array<string, mixed>|null,
+     *     items: array<int, array<string, mixed>>,
+     *     summary: array{
+     *         pending_count: int,
+     *         delegated_pending_count: int,
+     *         approved_by_me: int,
+     *         rejected_by_me: int,
+     *     },
+     *     active_delegations: array<int, array<string, mixed>>,
+     *     request_type_options: array<int, array{value: string, label: string}>,
+     * }
+     */
+    public function getInboxData(
+        ?Member $actor,
+        string $tab = 'pending',
+        ?string $search = null,
+        ?string $requestType = null,
+        ?CarbonInterface $at = null,
+    ): array {
+        $point = $at !== null ? CarbonImmutable::instance($at) : CarbonImmutable::now();
+
+        if (! $actor instanceof Member) {
+            return [
+                'current_member' => null,
+                'items' => [],
+                'summary' => [
+                    'pending_count' => 0,
+                    'delegated_pending_count' => 0,
+                    'approved_by_me' => 0,
+                    'rejected_by_me' => 0,
+                ],
+                'active_delegations' => [],
+                'request_type_options' => $this->requestTypeOptions(),
+            ];
+        }
+
+        $actor->loadMissing('unit:id,name,code');
+
+        $pendingCandidates = Approval::query()
+            ->where('status', Approval::STATUS_PENDING)
+            ->where('approvable_type', LeaveRequest::class)
+            ->with($this->approvalInboxRelations())
+            ->orderBy('created_at')
+            ->get();
+
+        $this->loadLeaveApprovableRelations($pendingCandidates);
+
+        /** @var array<int, array{approval: Approval, via_delegation: bool, delegation: Delegation|null}> $actionablePending */
+        $actionablePending = [];
+        $delegatedPendingCount = 0;
+
+        foreach ($pendingCandidates as $candidate) {
+            $auth = $this->canMemberActOnApproval($actor, $candidate, $point);
+            if (! $auth['authorized']) {
+                continue;
+            }
+
+            if ($auth['via_delegation']) {
+                $delegatedPendingCount++;
+            }
+
+            $actionablePending[] = [
+                'approval' => $candidate,
+                'via_delegation' => $auth['via_delegation'],
+                'delegation' => $auth['delegation'],
+            ];
+        }
+
+        $historyApprovals = Approval::query()
+            ->where('acted_by_member_id', $actor->id)
+            ->whereIn('status', [Approval::STATUS_APPROVED, Approval::STATUS_REJECTED])
+            ->where('approvable_type', LeaveRequest::class)
+            ->with($this->approvalInboxRelations())
+            ->orderByDesc('acted_at')
+            ->get();
+
+        $this->loadLeaveApprovableRelations($historyApprovals);
+
+        $approvedByMe = $historyApprovals->where('status', Approval::STATUS_APPROVED)->count();
+        $rejectedByMe = $historyApprovals->where('status', Approval::STATUS_REJECTED)->count();
+
+        $items = $tab === 'history'
+            ? $historyApprovals->map(fn (Approval $approval): array => $this->formatInboxApproval(
+                $approval,
+                $approval->delegation instanceof Delegation,
+                $approval->delegation,
+                false,
+            ))->values()->all()
+            : array_map(fn (array $entry): array => $this->formatInboxApproval(
+                $entry['approval'],
+                $entry['via_delegation'],
+                $entry['delegation'],
+                true,
+            ), $actionablePending);
+
+        if ($requestType !== null && $requestType !== 'all') {
+            $items = array_values(array_filter(
+                $items,
+                static fn (array $item): bool => $item['leave_request']['request_type'] === $requestType,
+            ));
+        }
+
+        if ($search !== null && trim($search) !== '') {
+            $term = strtolower(trim($search));
+            $items = array_values(array_filter($items, static function (array $item) use ($term): bool {
+                $leave = $item['leave_request'];
+                $haystacks = [
+                    strtolower((string) $leave['member']['name']),
+                    strtolower((string) ($leave['member']['nip'] ?? '')),
+                    strtolower((string) ($leave['unit']['name'] ?? '')),
+                    strtolower((string) ($leave['reason'] ?? '')),
+                    strtolower((string) $item['step_name']),
+                ];
+
+                foreach ($haystacks as $value) {
+                    if ($value !== '' && str_contains($value, $term)) {
+                        return true;
+                    }
+                }
+
+                return false;
+            }));
+        }
+
+        $activeDelegations = $this->delegationService->getActiveDelegationsForReceiver($actor, $point)
+            ->loadMissing(['fromMember:id,name,position', 'unit:id,name,code'])
+            ->map(static fn (Delegation $delegation): array => [
+                'id' => $delegation->id,
+                'from_member_name' => $delegation->fromMember->name,
+                'from_member_position' => $delegation->fromMember->position,
+                'unit_name' => $delegation->unit->name,
+                'ends_at' => $delegation->ends_at->toIso8601String(),
+            ])
+            ->values()
+            ->all();
+
+        return [
+            'current_member' => [
+                'id' => $actor->id,
+                'name' => $actor->name,
+                'nip' => $actor->nip,
+                'position' => $actor->position,
+                'unit_name' => $actor->unit?->name,
+            ],
+            'items' => $items,
+            'summary' => [
+                'pending_count' => count($actionablePending),
+                'delegated_pending_count' => $delegatedPendingCount,
+                'approved_by_me' => $approvedByMe,
+                'rejected_by_me' => $rejectedByMe,
+            ],
+            'active_delegations' => $activeDelegations,
+            'request_type_options' => $this->requestTypeOptions(),
+        ];
+    }
+
+    /**
+     * @return array{
+     *     current_member: array<string, mixed>|null,
+     *     leave_requests: array<int, array<string, mixed>>,
+     *     summary: array{
+     *         total: int,
+     *         pending: int,
+     *         approved: int,
+     *         rejected: int,
+     *     },
+     *     active_policy: array<string, mixed>|null,
+     *     resolved_workflow: array<string, mixed>|null,
+     *     request_type_options: array<int, array{value: string, label: string}>,
+     * }
+     */
+    public function getLeaveWorkspaceData(
+        ?Member $requester,
+        ?string $status = null,
+        ?string $search = null,
+    ): array {
+        if (! $requester instanceof Member) {
+            return [
+                'current_member' => null,
+                'leave_requests' => [],
+                'summary' => [
+                    'total' => 0,
+                    'pending' => 0,
+                    'approved' => 0,
+                    'rejected' => 0,
+                ],
+                'active_policy' => null,
+                'resolved_workflow' => null,
+                'request_type_options' => $this->requestTypeOptions(),
+            ];
+        }
+
+        $requester->loadMissing('unit:id,name,code');
+
+        $allRequests = LeaveRequest::query()
+            ->where('member_id', $requester->id)
+            ->with([
+                'member:id,name,nip,position,unit_id',
+                'unit:id,name,code',
+                'policy:id,name,code,custom_fields_schema',
+                'workflow:id,name,code,steps_json',
+                'approvals.assignedMember:id,name,nip,position',
+                'approvals.actedByMember:id,name,nip,position',
+                'approvals.delegation:id,from_member_id,to_member_id,unit_id',
+                'approvals.delegation.fromMember:id,name',
+                'approvals.approverRole:id,name',
+            ])
+            ->orderByDesc('submitted_at')
+            ->orderByDesc('id')
+            ->get();
+
+        $total = $allRequests->count();
+        $pending = $allRequests->where('status', LeaveRequest::STATUS_PENDING)->count();
+        $approved = $allRequests->where('status', LeaveRequest::STATUS_APPROVED)->count();
+        $rejected = $allRequests->where('status', LeaveRequest::STATUS_REJECTED)->count();
+
+        $filtered = $allRequests;
+
+        if ($status !== null && $status !== 'all') {
+            $filtered = $filtered->where('status', $status);
+        }
+
+        if ($search !== null && trim($search) !== '') {
+            $term = strtolower(trim($search));
+            $filtered = $filtered->filter(static function (LeaveRequest $leave) use ($term): bool {
+                $reason = strtolower((string) ($leave->reason ?? ''));
+                $type = strtolower($leave->request_type);
+                $workflowName = strtolower((string) ($leave->workflow->name ?? ''));
+
+                return str_contains($reason, $term)
+                    || str_contains($type, $term)
+                    || str_contains($workflowName, $term);
+            });
+        }
+
+        $policy = $this->policyManagementService->resolvePolicyForMember($requester);
+        $workflow = $this->workflowDefinitionService->resolveWorkflowForMember(
+            $requester,
+            Workflow::TARGET_LEAVE_REQUEST,
+        );
+
+        $roleNames = Role::query()->pluck('name', 'id')->all();
+
+        $customFields = $policy instanceof AttendancePolicy && is_array($policy->custom_fields_schema)
+            ? array_values($policy->custom_fields_schema)
+            : [];
+
+        return [
+            'current_member' => [
+                'id' => $requester->id,
+                'name' => $requester->name,
+                'nip' => $requester->nip,
+                'position' => $requester->position,
+                'unit_name' => $requester->unit?->name,
+            ],
+            'leave_requests' => $filtered->values()->map(
+                fn (LeaveRequest $leave): array => $this->formatLeaveRequest($leave),
+            )->all(),
+            'summary' => [
+                'total' => $total,
+                'pending' => $pending,
+                'approved' => $approved,
+                'rejected' => $rejected,
+            ],
+            'active_policy' => $policy instanceof AttendancePolicy ? [
+                'id' => $policy->id,
+                'name' => $policy->name,
+                'code' => $policy->code,
+                'custom_fields_schema' => $customFields,
+            ] : null,
+            'resolved_workflow' => $workflow instanceof Workflow ? [
+                'id' => $workflow->id,
+                'name' => $workflow->name,
+                'code' => $workflow->code,
+                'steps' => array_map(static function (array $step) use ($roleNames): array {
+                    $roleId = is_string($step['approver_role_id'] ?? null) ? $step['approver_role_id'] : null;
+
+                    return [
+                        'step' => (int) ($step['step'] ?? 1),
+                        'name' => (string) ($step['name'] ?? ''),
+                        'approver_type' => (string) ($step['approver_type'] ?? Workflow::APPROVER_UNIT_LEADER),
+                        'approver_role_name' => $roleId !== null ? ($roleNames[$roleId] ?? null) : null,
+                        'allow_delegation' => (bool) ($step['allow_delegation'] ?? true),
+                    ];
+                }, $workflow->steps_json),
+            ] : null,
+            'request_type_options' => $this->requestTypeOptions(),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $rawCustomData
+     * @return array<string, mixed>
+     */
+    private function validateCustomFields(?AttendancePolicy $policy, array $rawCustomData): array
+    {
+        if (! $policy instanceof AttendancePolicy || ! is_array($policy->custom_fields_schema) || $policy->custom_fields_schema === []) {
+            return [];
+        }
+
+        $rules = $this->customFieldBuilderService->buildValidationRules($policy, 'custom_data');
+
+        /** @var array{custom_data?: array<string, mixed>} $validated */
+        $validated = Validator::make(['custom_data' => $rawCustomData], $rules)->validate();
+
+        return is_array($validated['custom_data'] ?? null) ? $validated['custom_data'] : [];
+    }
+
+    private function createApprovalSteps(
+        LeaveRequest $leaveRequest,
+        Member $requester,
+        Workflow $workflow,
+        CarbonImmutable $now,
+    ): void {
+        $unit = $requester->unit;
+        $parentUnit = $this->resolveParentUnit($unit);
+
+        foreach ($workflow->steps_json as $index => $step) {
+            $stepOrder = is_numeric($step['step'] ?? null) ? (int) $step['step'] : ($index + 1);
+            $stepName = (string) ($step['name'] ?? "Langkah {$stepOrder}");
+            $approverType = (string) ($step['approver_type'] ?? Workflow::APPROVER_UNIT_LEADER);
+            $autoSkip = (bool) ($step['auto_skip_if_requester_is_approver'] ?? true);
+
+            $assignedMemberId = null;
+            $approverRoleId = null;
+
+            if ($approverType === Workflow::APPROVER_UNIT_LEADER) {
+                $assignedMemberId = $unit?->leader_member_id;
+            } elseif ($approverType === Workflow::APPROVER_PARENT_UNIT_LEADER) {
+                $assignedMemberId = $parentUnit?->leader_member_id;
+            } elseif ($approverType === Workflow::APPROVER_ROLE) {
+                $approverRoleId = is_string($step['approver_role_id'] ?? null) && $step['approver_role_id'] !== ''
+                    ? $step['approver_role_id']
+                    : null;
+            } elseif ($approverType === Workflow::APPROVER_SPECIFIC_MEMBER) {
+                $assignedMemberId = is_numeric($step['approver_member_id'] ?? null)
+                    ? (int) $step['approver_member_id']
+                    : null;
+            }
+
+            $skipReason = null;
+
+            if ($autoSkip && $assignedMemberId !== null && $assignedMemberId === $requester->id) {
+                $skipReason = 'Otomatis dilewati karena pemohon merupakan penanggung jawab langkah ini.';
+            } elseif ($approverType === Workflow::APPROVER_PARENT_UNIT_LEADER && ! $parentUnit instanceof Unit) {
+                $skipReason = 'Otomatis dilewati karena unit pemohon tidak memiliki unit induk.';
+            }
+
+            Approval::query()->create([
+                'workflow_id' => $workflow->id,
+                'approvable_type' => LeaveRequest::class,
+                'approvable_id' => $leaveRequest->id,
+                'step_order' => $stepOrder,
+                'step_name' => $stepName,
+                'approver_type' => $approverType,
+                'approver_role_id' => $approverRoleId,
+                'assigned_member_id' => $assignedMemberId,
+                'status' => $skipReason !== null ? Approval::STATUS_SKIPPED : Approval::STATUS_PENDING,
+                'decision_notes' => $skipReason,
+                'acted_at' => $skipReason !== null ? $now : null,
+            ]);
+        }
+    }
+
+    private function advanceLeaveRequestAfterDecision(
+        LeaveRequest $leaveRequest,
+        Approval $decidedApproval,
+        string $action,
+        CarbonImmutable $now,
+    ): void {
+        if ($action === 'reject') {
+            Approval::query()
+                ->where('approvable_type', LeaveRequest::class)
+                ->where('approvable_id', $leaveRequest->id)
+                ->where('step_order', '>', $decidedApproval->step_order)
+                ->where('status', Approval::STATUS_PENDING)
+                ->update([
+                    'status' => Approval::STATUS_CANCELLED,
+                    'decision_notes' => 'Dibatalkan otomatis karena pengajuan ditolak pada langkah sebelumnya.',
+                    'acted_at' => $now,
+                ]);
+
+            $leaveRequest->update([
+                'status' => LeaveRequest::STATUS_REJECTED,
+                'decided_at' => $now,
+            ]);
+
+            return;
+        }
+
+        $nextPending = Approval::query()
+            ->where('approvable_type', LeaveRequest::class)
+            ->where('approvable_id', $leaveRequest->id)
+            ->where('status', Approval::STATUS_PENDING)
+            ->orderBy('step_order')
+            ->first();
+
+        if ($nextPending instanceof Approval) {
+            $leaveRequest->update([
+                'current_step' => $nextPending->step_order,
+            ]);
+
+            return;
+        }
+
+        $leaveRequest->update([
+            'status' => LeaveRequest::STATUS_APPROVED,
+            'decided_at' => $now,
+        ]);
+    }
+
+    /**
+     * @return array{
+     *     authorized: bool,
+     *     via_delegation: bool,
+     *     delegation: Delegation|null,
+     *     reason: string|null,
+     * }
+     */
+    private function resolveStepAuthorization(
+        Member $actor,
+        Approval $approval,
+        ?int $targetUnitId,
+        CarbonImmutable $point,
+    ): array {
+        $allowDelegation = $this->isDelegationAllowedForStep($approval);
+        $targetUnit = $targetUnitId !== null ? Unit::query()->find($targetUnitId) : null;
+
+        if ($approval->approver_type === Workflow::APPROVER_UNIT_LEADER) {
+            return $this->authorizeUnitLeaderStep($actor, $approval, $targetUnit, $allowDelegation, $point);
+        }
+
+        if ($approval->approver_type === Workflow::APPROVER_PARENT_UNIT_LEADER) {
+            $parentUnit = $this->resolveParentUnit($targetUnit);
+
+            return $this->authorizeUnitLeaderStep($actor, $approval, $parentUnit, $allowDelegation, $point);
+        }
+
+        if ($approval->approver_type === Workflow::APPROVER_SPECIFIC_MEMBER) {
+            if ($approval->assigned_member_id !== null && $actor->id === $approval->assigned_member_id) {
+                return $this->allowDirect();
+            }
+
+            if ($allowDelegation && $approval->assigned_member_id !== null) {
+                $delegation = $this->findActiveDelegationForScope(
+                    actor: $actor,
+                    scopeUnit: $targetUnit,
+                    point: $point,
+                    requiredFromMemberId: $approval->assigned_member_id,
+                );
+
+                if ($delegation instanceof Delegation) {
+                    return $this->allowViaDelegation($delegation);
+                }
+
+                return $this->deny('Anda bukan penanggung jawab yang ditunjuk maupun penerima delegasi aktifnya.');
+            }
+
+            return $this->deny(
+                $allowDelegation
+                    ? 'Anda bukan penanggung jawab yang ditunjuk pada langkah ini.'
+                    : 'Langkah persetujuan ini hanya dapat diproses oleh penanggung jawab yang ditunjuk tanpa delegasi.',
+            );
+        }
+
+        if ($approval->approver_type === Workflow::APPROVER_ROLE) {
+            $roleId = $approval->approver_role_id;
+
+            if ($roleId !== null && $this->memberHasRole($actor, $roleId)) {
+                return $this->allowDirect();
+            }
+
+            if ($allowDelegation && $roleId !== null) {
+                $delegation = $this->findActiveDelegationForRole(
+                    actor: $actor,
+                    scopeUnit: $targetUnit,
+                    roleId: $roleId,
+                    point: $point,
+                );
+
+                if ($delegation instanceof Delegation) {
+                    return $this->allowViaDelegation($delegation);
+                }
+            }
+
+            return $this->deny('Anda tidak memiliki peran atau delegasi aktif yang diperlukan untuk langkah ini.');
+        }
+
+        return $this->deny('Tipe approver langkah tidak dikenali.');
+    }
+
+    /**
+     * @return array{
+     *     authorized: bool,
+     *     via_delegation: bool,
+     *     delegation: Delegation|null,
+     *     reason: string|null,
+     * }
+     */
+    private function authorizeUnitLeaderStep(
+        Member $actor,
+        Approval $approval,
+        ?Unit $scopeUnit,
+        bool $allowDelegation,
+        CarbonImmutable $point,
+    ): array {
+        if (! $scopeUnit instanceof Unit) {
+            if ($approval->assigned_member_id !== null && $actor->id === $approval->assigned_member_id) {
+                return $this->allowDirect();
+            }
+
+            return $this->deny('Unit organisasi pengajuan tidak ditemukan untuk memvalidasi wewenang pimpinan.');
+        }
+
+        if ($scopeUnit->is_active && $scopeUnit->leader_member_id === $actor->id) {
+            return $this->allowDirect();
+        }
+
+        // Preserve authority for an ancestor leader if the immediate unit has no assigned leader
+        // or if the actor was explicitly resolved at submission time and still leads the hierarchy.
+        if (
+            ($scopeUnit->leader_member_id === null || $approval->assigned_member_id === $actor->id)
+            && $this->leadsUnitDirectlyOrAncestor($actor, $scopeUnit)
+        ) {
+            return $this->allowDirect();
+        }
+
+        $delegation = $this->findActiveDelegationForScope(
+            actor: $actor,
+            scopeUnit: $scopeUnit,
+            point: $point,
+            requiredFromMemberId: $scopeUnit->leader_member_id ?? $approval->assigned_member_id,
+            requireUnitAuthority: true,
+        );
+
+        if ($delegation instanceof Delegation) {
+            if (! $allowDelegation) {
+                return $this->deny('Langkah persetujuan ini tidak mengizinkan pelaksanaan melalui delegasi.');
+            }
+
+            return $this->allowViaDelegation($delegation);
+        }
+
+        return $this->deny("Anda tidak memiliki wewenang pimpinan atau delegasi aktif untuk unit \"{$scopeUnit->name}\".");
+    }
+
+    private function findActiveDelegationForScope(
+        Member $actor,
+        ?Unit $scopeUnit,
+        CarbonImmutable $point,
+        ?int $requiredFromMemberId = null,
+        bool $requireUnitAuthority = false,
+    ): ?Delegation {
+        /** @var Collection<int, Delegation> $delegations */
+        $delegations = Delegation::query()
+            ->where('to_member_id', $actor->id)
+            ->activeAt($point)
+            ->with(['unit:id,name,path,depth,leader_member_id,is_active', 'fromMember:id,name,is_active,status'])
+            ->orderByDesc('starts_at')
+            ->get();
+
+        foreach ($delegations as $delegation) {
+            if (! $delegation->fromMember->is_active || $delegation->fromMember->status !== 'active') {
+                continue;
+            }
+
+            if (! $delegation->unit->is_active) {
+                continue;
+            }
+
+            if ($scopeUnit instanceof Unit && ! $this->unitCovers($delegation->unit, $scopeUnit)) {
+                continue;
+            }
+
+            if ($requireUnitAuthority) {
+                $isDelegationFromUnitLeader = $delegation->unit->leader_member_id === $delegation->from_member_id;
+                $matchesAssigned = $requiredFromMemberId !== null && $delegation->from_member_id === $requiredFromMemberId;
+
+                if (! $isDelegationFromUnitLeader && ! $matchesAssigned) {
+                    continue;
+                }
+            } elseif ($requiredFromMemberId !== null && $delegation->from_member_id !== $requiredFromMemberId) {
+                continue;
+            }
+
+            return $delegation;
+        }
+
+        return null;
+    }
+
+    private function findActiveDelegationForRole(
+        Member $actor,
+        ?Unit $scopeUnit,
+        string $roleId,
+        CarbonImmutable $point,
+    ): ?Delegation {
+        $delegations = Delegation::query()
+            ->where('to_member_id', $actor->id)
+            ->activeAt($point)
+            ->with(['unit:id,name,path,depth,is_active', 'fromMember:id,global_user_id,is_active,status'])
+            ->orderByDesc('starts_at')
+            ->get();
+
+        foreach ($delegations as $delegation) {
+            if (! $delegation->fromMember->is_active || $delegation->fromMember->status !== 'active') {
+                continue;
+            }
+
+            if (! $delegation->unit->is_active) {
+                continue;
+            }
+
+            if ($scopeUnit instanceof Unit && ! $this->unitCovers($delegation->unit, $scopeUnit)) {
+                continue;
+            }
+
+            if ($this->memberHasRole($delegation->fromMember, $roleId)) {
+                return $delegation;
+            }
+        }
+
+        return null;
+    }
+
+    private function resolveParentUnit(?Unit $unit): ?Unit
+    {
+        if (! $unit instanceof Unit || $unit->parent_id === null) {
+            return null;
+        }
+
+        return Unit::query()->find($unit->parent_id);
+    }
+
+    private function leadsUnitDirectlyOrAncestor(Member $actor, Unit $targetUnit): bool
+    {
+        $ancestorIds = $this->unitHierarchyService->ancestorIds($targetUnit, true);
+
+        return Unit::query()
+            ->active()
+            ->whereIn('id', $ancestorIds)
+            ->where('leader_member_id', $actor->id)
+            ->exists();
+    }
+
+    private function unitCovers(Unit $broadUnit, Unit $targetUnit): bool
+    {
+        if ($broadUnit->id === $targetUnit->id) {
+            return true;
+        }
+
+        if ($broadUnit->path === '' || $targetUnit->path === '') {
+            return false;
+        }
+
+        return str_starts_with($targetUnit->path, $broadUnit->path.'/');
+    }
+
+    private function memberHasRole(Member $member, string $roleId): bool
+    {
+        $user = User::query()->find($member->global_user_id);
+
+        if ($user instanceof User && $user->roles()->where('rbac_roles.id', $roleId)->exists()) {
+            return true;
+        }
+
+        return $member->roles()->where('rbac_roles.id', $roleId)->exists();
+    }
+
+    private function isDelegationAllowedForStep(Approval $approval): bool
+    {
+        $workflow = $approval->workflow;
+        if (! $workflow instanceof Workflow) {
+            return true;
+        }
+
+        foreach ($workflow->steps_json as $step) {
+            $stepOrder = is_numeric($step['step'] ?? null) ? (int) $step['step'] : null;
+            if ($stepOrder === $approval->step_order) {
+                return (bool) ($step['allow_delegation'] ?? true);
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @return array{
+     *     authorized: bool,
+     *     via_delegation: bool,
+     *     delegation: Delegation|null,
+     *     reason: string|null,
+     * }
+     */
+    private function allowDirect(): array
+    {
+        return [
+            'authorized' => true,
+            'via_delegation' => false,
+            'delegation' => null,
+            'reason' => null,
+        ];
+    }
+
+    /**
+     * @return array{
+     *     authorized: bool,
+     *     via_delegation: bool,
+     *     delegation: Delegation|null,
+     *     reason: string|null,
+     * }
+     */
+    private function allowViaDelegation(Delegation $delegation): array
+    {
+        return [
+            'authorized' => true,
+            'via_delegation' => true,
+            'delegation' => $delegation,
+            'reason' => null,
+        ];
+    }
+
+    /**
+     * @return array{
+     *     authorized: bool,
+     *     via_delegation: bool,
+     *     delegation: Delegation|null,
+     *     reason: string|null,
+     * }
+     */
+    private function deny(string $reason): array
+    {
+        return [
+            'authorized' => false,
+            'via_delegation' => false,
+            'delegation' => null,
+            'reason' => $reason,
+        ];
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function approvalInboxRelations(): array
+    {
+        return [
+            'workflow:id,name,code,steps_json',
+            'assignedMember:id,name,nip,position',
+            'actedByMember:id,name,nip,position',
+            'delegation:id,from_member_id,to_member_id,unit_id',
+            'delegation.fromMember:id,name',
+            'approverRole:id,name',
+            'approvable',
+        ];
+    }
+
+    /**
+     * @param  Collection<int, Approval>  $approvals
+     */
+    private function loadLeaveApprovableRelations(Collection $approvals): void
+    {
+        $approvals->loadMorph('approvable', [
+            LeaveRequest::class => [
+                'member:id,name,nip,position,unit_id',
+                'unit:id,name,code',
+                'policy:id,name,code,custom_fields_schema',
+                'workflow:id,name,code,steps_json',
+                'approvals.assignedMember:id,name,nip,position',
+                'approvals.actedByMember:id,name,nip,position',
+                'approvals.delegation:id,from_member_id,to_member_id,unit_id',
+                'approvals.delegation.fromMember:id,name',
+                'approvals.approverRole:id,name',
+            ],
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function formatInboxApproval(
+        Approval $approval,
+        bool $viaDelegation,
+        ?Delegation $delegation,
+        bool $canAct,
+    ): array {
+        /** @var LeaveRequest $leave */
+        $leave = $approval->approvable;
+
+        return [
+            'id' => $approval->id,
+            'step_order' => $approval->step_order,
+            'total_steps' => max(1, $leave->approvals->count()),
+            'step_name' => $approval->step_name,
+            'approver_type' => $approval->approver_type,
+            'status' => $approval->status,
+            'decision_notes' => $approval->decision_notes,
+            'acted_at' => $approval->acted_at?->toIso8601String(),
+            'can_act' => $canAct,
+            'via_delegation' => $viaDelegation,
+            'delegation_from_name' => $delegation instanceof Delegation ? $delegation->fromMember->name : null,
+            'leave_request' => $this->formatLeaveRequest($leave),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function formatLeaveRequest(LeaveRequest $leave): array
+    {
+        return [
+            'id' => $leave->id,
+            'request_type' => $leave->request_type,
+            'start_date' => $leave->start_date->toDateString(),
+            'end_date' => $leave->end_date->toDateString(),
+            'total_days' => $leave->total_days,
+            'reason' => $leave->reason,
+            'custom_data' => $leave->custom_data,
+            'custom_fields_schema' => $leave->policy instanceof AttendancePolicy && is_array($leave->policy->custom_fields_schema)
+                ? array_values($leave->policy->custom_fields_schema)
+                : [],
+            'status' => $leave->status,
+            'current_step' => $leave->current_step,
+            'submitted_at' => $leave->submitted_at?->toIso8601String(),
+            'decided_at' => $leave->decided_at?->toIso8601String(),
+            'member' => [
+                'id' => $leave->member->id,
+                'name' => $leave->member->name,
+                'nip' => $leave->member->nip,
+                'position' => $leave->member->position,
+            ],
+            'unit' => $leave->unit instanceof Unit ? [
+                'id' => $leave->unit->id,
+                'name' => $leave->unit->name,
+                'code' => $leave->unit->code,
+            ] : null,
+            'workflow_name' => $leave->workflow?->name,
+            'approvals' => $leave->approvals->values()->map(static fn (Approval $step): array => [
+                'id' => $step->id,
+                'step_order' => $step->step_order,
+                'step_name' => $step->step_name,
+                'approver_type' => $step->approver_type,
+                'status' => $step->status,
+                'assigned_member_name' => $step->assignedMember?->name,
+                'approver_role_name' => $step->approverRole?->name,
+                'acted_by_member_name' => $step->actedByMember?->name,
+                'delegation_from_name' => $step->delegation instanceof Delegation ? $step->delegation->fromMember->name : null,
+                'decision_notes' => $step->decision_notes,
+                'acted_at' => $step->acted_at?->toIso8601String(),
+            ])->all(),
+        ];
+    }
+
+    /**
+     * @return array<int, array{value: string, label: string}>
+     */
+    private function requestTypeOptions(): array
+    {
+        return [
+            ['value' => LeaveRequest::TYPE_LEAVE, 'label' => 'Cuti Tahunan / Besar'],
+            ['value' => LeaveRequest::TYPE_SICK, 'label' => 'Izin Sakit'],
+            ['value' => LeaveRequest::TYPE_OFFICIAL_TRAVEL, 'label' => 'Dinas Luar / SPT'],
+            ['value' => LeaveRequest::TYPE_PERMIT, 'label' => 'Izin Keperluan Penting'],
+        ];
+    }
+}

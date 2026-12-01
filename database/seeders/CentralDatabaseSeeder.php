@@ -117,6 +117,7 @@ class CentralDatabaseSeeder extends Seeder
             $this->call([
                 TenantUnitSeeder::class,
                 TenantPolicySeeder::class,
+                TenantWorkflowSeeder::class,
             ]);
         } finally {
             tenancy()->end();

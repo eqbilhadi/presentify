@@ -1,0 +1,195 @@
+import type { CustomFieldDefinition } from './attendance';
+import type { MemberRoleOption, MemberUnitRef } from './organization';
+
+export type WorkflowTargetType = 'leave_request' | 'attendance_correction';
+
+export type WorkflowApproverType =
+    | 'unit_leader'
+    | 'parent_unit_leader'
+    | 'role'
+    | 'specific_member';
+
+export type WorkflowStepDefinition = {
+    step: number;
+    name: string;
+    approver_type: WorkflowApproverType;
+    approver_role_id: string | null;
+    approver_member_id: number | null;
+    allow_delegation: boolean;
+    auto_skip_if_requester_is_approver: boolean;
+};
+
+export type WorkflowItem = {
+    id: number;
+    name: string;
+    code: string | null;
+    description: string | null;
+    target_type: WorkflowTargetType;
+    unit_id: number | null;
+    unit: MemberUnitRef | null;
+    steps: WorkflowStepDefinition[];
+    priority: number;
+    is_default: boolean;
+    is_active: boolean;
+};
+
+export type WorkflowSummary = {
+    total: number;
+    active: number;
+    default_count: number;
+    unit_scoped: number;
+};
+
+export type WorkflowMemberOption = {
+    id: number;
+    name: string;
+    nip: string | null;
+    position: string | null;
+};
+
+export type WorkflowTargetOption = {
+    value: WorkflowTargetType;
+    label: string;
+};
+
+export type WorkflowApproverOption = {
+    value: WorkflowApproverType;
+    label: string;
+    description: string;
+};
+
+export type WorkflowRoleOption = MemberRoleOption;
+
+export type LeaveRequestType = 'leave' | 'sick' | 'official_travel' | 'permit';
+
+export type LeaveRequestStatus =
+    | 'draft'
+    | 'pending'
+    | 'approved'
+    | 'rejected'
+    | 'cancelled';
+
+export type ApprovalStepStatus =
+    | 'pending'
+    | 'approved'
+    | 'rejected'
+    | 'skipped'
+    | 'cancelled';
+
+export type CurrentMemberContext = {
+    id: number;
+    name: string;
+    nip: string | null;
+    position: string | null;
+    unit_name: string | null;
+};
+
+export type ApprovalTimelineStep = {
+    id: number;
+    step_order: number;
+    step_name: string;
+    approver_type: WorkflowApproverType;
+    status: ApprovalStepStatus;
+    assigned_member_name: string | null;
+    approver_role_name: string | null;
+    acted_by_member_name: string | null;
+    delegation_from_name: string | null;
+    decision_notes: string | null;
+    acted_at: string | null;
+};
+
+export type LeaveRequestMemberRef = {
+    id: number;
+    name: string;
+    nip: string | null;
+    position: string | null;
+};
+
+export type LeaveRequestUnitRef = {
+    id: number;
+    name: string;
+    code: string | null;
+};
+
+export type LeaveRequestItem = {
+    id: number;
+    request_type: LeaveRequestType;
+    start_date: string;
+    end_date: string;
+    total_days: number;
+    reason: string | null;
+    custom_data: Record<string, string | number | boolean | null> | null;
+    custom_fields_schema: CustomFieldDefinition[];
+    status: LeaveRequestStatus;
+    current_step: number;
+    submitted_at: string | null;
+    decided_at: string | null;
+    member: LeaveRequestMemberRef;
+    unit: LeaveRequestUnitRef | null;
+    workflow_name: string | null;
+    approvals: ApprovalTimelineStep[];
+};
+
+export type ApprovalInboxItem = {
+    id: number;
+    step_order: number;
+    total_steps: number;
+    step_name: string;
+    approver_type: WorkflowApproverType;
+    status: ApprovalStepStatus;
+    decision_notes: string | null;
+    acted_at: string | null;
+    can_act: boolean;
+    via_delegation: boolean;
+    delegation_from_name: string | null;
+    leave_request: LeaveRequestItem;
+};
+
+export type ApprovalInboxSummary = {
+    pending_count: number;
+    delegated_pending_count: number;
+    approved_by_me: number;
+    rejected_by_me: number;
+};
+
+export type ActiveDelegationSummary = {
+    id: number;
+    from_member_name: string;
+    from_member_position: string | null;
+    unit_name: string;
+    ends_at: string;
+};
+
+export type LeaveWorkspaceSummary = {
+    total: number;
+    pending: number;
+    approved: number;
+    rejected: number;
+};
+
+export type LeaveRequestTypeOption = {
+    value: LeaveRequestType;
+    label: string;
+};
+
+export type ActivePolicyLeaveContext = {
+    id: number;
+    name: string;
+    code: string | null;
+    custom_fields_schema: CustomFieldDefinition[];
+};
+
+export type ResolvedWorkflowPreviewStep = {
+    step: number;
+    name: string;
+    approver_type: WorkflowApproverType;
+    approver_role_name: string | null;
+    allow_delegation: boolean;
+};
+
+export type ResolvedWorkflowPreview = {
+    id: number;
+    name: string;
+    code: string | null;
+    steps: ResolvedWorkflowPreviewStep[];
+};

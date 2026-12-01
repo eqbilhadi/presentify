@@ -221,16 +221,16 @@ Fokus: Konfigurasi metode dan jam kerja adaptif tanpa hardcode.
 
 Fokus: Alur birokrasi persetujuan fleksibel dan akuntabilitas data.
 
-- [ ] **Langkah 6.1: Migrasi & Model Approval Workflow (`wf_*` & `att_leave_requests`)**
+- [x] **Langkah 6.1: Migrasi & Model Approval Workflow (`wf_*` & `att_leave_requests`)** ✅ 2026-11-30
     - Migrasi `wf_workflows`, `wf_approvals`, `att_leave_requests`; Model `Workflow`, `Approval`, `LeaveRequest`; Service `WorkflowDefinitionService`; Controller `WorkflowController`.
 
-- [ ] **Langkah 6.2: Workflow Execution Engine & In-App Approvals**
+- [x] **Langkah 6.2: Workflow Execution Engine & In-App Approvals** ✅ 2026-11-30
     - FormRequest `ProcessApprovalRequest`, Service `ApprovalExecutionService` (validasi wewenang unit + delegasi aktif), Controller `ApprovalInboxController`.
 
-- [ ] **Langkah 6.3: Immutable Audit Trail & Activity Logger (`log_audit_trails`)**
+- [x] **Langkah 6.3: Immutable Audit Trail & Activity Logger (`log_audit_trails`)** ✅ 2026-11-30
     - Migrasi `log_audit_trails`, Model `AuditTrail`, Service `AuditTrailService`, Trait/Observer `Auditable`, Controller `AuditLogController`.
 
-- [ ] **Langkah 6.4: Laporan Kehadiran Kustom & Ekspor Data (`att_attendances`)**
+- [x] **Langkah 6.4: Laporan Kehadiran Kustom & Ekspor Data (`att_attendances`)** ✅ 2026-11-30
     - Migrasi `att_attendances`, Model `Attendance`, FormRequest `AttendanceReportFilterRequest`, Service `AttendanceReportService` (agregasi + ekspor CSV/PDF), Controller `AttendanceReportController`.
 
 ---

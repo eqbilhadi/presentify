@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
+use App\Models\Menu;
 use App\Models\Role;
+use App\Services\Rbac\MenuService;
 use Database\Seeders\Concerns\SeedsCrudMenus;
 use Illuminate\Database\Seeder;
 use Spatie\Permission\PermissionRegistrar;
@@ -55,14 +57,26 @@ class TenantMenuSeeder extends Seeder
             'sort_num' => 20,
             'icon' => 'FileText',
             'label_name' => 'Pengajuan Izin & Cuti',
+            'route_name' => 'tenant.leave-requests.index',
             'url' => '/leave-requests',
             'permission_prefix' => 'leaves',
         ], ['view', 'create', 'update', 'delete'], $allEmployees);
 
         $this->seedMenuWithActions([
+            'parent_id' => $attendanceGroup->id,
+            'sort_num' => 30,
+            'icon' => 'BarChart2',
+            'label_name' => 'Laporan Kehadiran',
+            'route_name' => 'tenant.attendance.reports.index',
+            'url' => '/attendance/reports',
+            'permission_prefix' => 'attendance_reports',
+        ], ['view', 'export'], $approvers);
+
+        $this->seedMenuWithActions([
             'sort_num' => 30,
             'icon' => 'CheckSquare',
             'label_name' => 'Persetujuan',
+            'route_name' => 'tenant.approvals.index',
             'url' => '/approvals',
             'permission_prefix' => 'approvals',
         ], ['view', 'update'], $approvers);
@@ -105,15 +119,25 @@ class TenantMenuSeeder extends Seeder
             'permission_prefix' => 'delegations',
         ], ['view', 'create', 'update', 'delete'], $admins);
 
+        $legacySettingsGroup = Menu::query()
+            ->whereNull('parent_id')
+            ->where('is_divider', false)
+            ->where('label_name', 'Pengaturan & RBAC')
+            ->first();
+
+        if ($legacySettingsGroup instanceof Menu && ! Menu::query()->whereNull('parent_id')->where('label_name', 'Pengaturan')->exists()) {
+            $legacySettingsGroup->update(['label_name' => 'Pengaturan']);
+        }
+
         $settingsGroup = $this->seedMenuWithActions([
             'sort_num' => 60,
             'icon' => 'Settings',
-            'label_name' => 'Pengaturan & RBAC',
+            'label_name' => 'Pengaturan',
         ], [], $admins);
 
         $this->seedMenuWithActions([
             'parent_id' => $settingsGroup->id,
-            'sort_num' => 5,
+            'sort_num' => 10,
             'icon' => 'Building2',
             'label_name' => 'Profil Instansi',
             'route_name' => 'tenant.profile.edit',
@@ -123,7 +147,7 @@ class TenantMenuSeeder extends Seeder
 
         $this->seedMenuWithActions([
             'parent_id' => $settingsGroup->id,
-            'sort_num' => 7,
+            'sort_num' => 20,
             'icon' => 'Palette',
             'label_name' => 'Tema & Tampilan',
             'route_name' => 'tenant.theme.edit',
@@ -133,7 +157,7 @@ class TenantMenuSeeder extends Seeder
 
         $this->seedMenuWithActions([
             'parent_id' => $settingsGroup->id,
-            'sort_num' => 8,
+            'sort_num' => 30,
             'icon' => 'Languages',
             'label_name' => 'Kamus Terminologi',
             'route_name' => 'tenant.terminology.edit',
@@ -143,7 +167,7 @@ class TenantMenuSeeder extends Seeder
 
         $this->seedMenuWithActions([
             'parent_id' => $settingsGroup->id,
-            'sort_num' => 10,
+            'sort_num' => 40,
             'icon' => 'BookOpen',
             'label_name' => 'Kebijakan Presensi',
             'route_name' => 'tenant.policies.index',
@@ -153,7 +177,39 @@ class TenantMenuSeeder extends Seeder
 
         $this->seedMenuWithActions([
             'parent_id' => $settingsGroup->id,
-            'sort_num' => 20,
+            'sort_num' => 50,
+            'icon' => 'GitBranch',
+            'label_name' => 'Alur Persetujuan',
+            'route_name' => 'tenant.workflows.index',
+            'url' => '/workflows',
+            'permission_prefix' => 'workflows',
+        ], ['view', 'create', 'update', 'delete'], $admins);
+
+        $this->seedMenuWithActions([
+            'parent_id' => $settingsGroup->id,
+            'sort_num' => 60,
+            'icon' => 'Activity',
+            'label_name' => 'Log Audit',
+            'route_name' => 'tenant.audit-logs.index',
+            'url' => '/audit-logs',
+            'permission_prefix' => 'audit',
+        ], [], $admins);
+
+        $rbacGroup = $this->seedMenuWithActions([
+            'sort_num' => 70,
+            'icon' => 'Shield',
+            'label_name' => 'RBAC',
+        ], [], $admins);
+
+        // Migrate any existing RBAC children when re-seeding an older database.
+        Menu::query()
+            ->where('parent_id', $settingsGroup->id)
+            ->whereIn('permission_prefix', ['menus', 'permissions', 'roles', 'users'])
+            ->update(['parent_id' => $rbacGroup->id]);
+
+        $this->seedMenuWithActions([
+            'parent_id' => $rbacGroup->id,
+            'sort_num' => 10,
             'icon' => 'ListTree',
             'label_name' => 'Manajemen Menu',
             'route_name' => 'rbac.menus.index',
@@ -162,8 +218,8 @@ class TenantMenuSeeder extends Seeder
         ], ['view', 'create', 'update', 'delete'], $admins);
 
         $this->seedMenuWithActions([
-            'parent_id' => $settingsGroup->id,
-            'sort_num' => 30,
+            'parent_id' => $rbacGroup->id,
+            'sort_num' => 20,
             'icon' => 'KeyRound',
             'label_name' => 'Hak Akses',
             'route_name' => 'rbac.permissions.index',
@@ -172,8 +228,8 @@ class TenantMenuSeeder extends Seeder
         ], ['view', 'create', 'update', 'delete'], $admins);
 
         $this->seedMenuWithActions([
-            'parent_id' => $settingsGroup->id,
-            'sort_num' => 40,
+            'parent_id' => $rbacGroup->id,
+            'sort_num' => 30,
             'icon' => 'Shield',
             'label_name' => 'Peran & Matriks',
             'route_name' => 'rbac.roles.index',
@@ -182,8 +238,8 @@ class TenantMenuSeeder extends Seeder
         ], ['view', 'create', 'update', 'delete'], $admins);
 
         $this->seedMenuWithActions([
-            'parent_id' => $settingsGroup->id,
-            'sort_num' => 50,
+            'parent_id' => $rbacGroup->id,
+            'sort_num' => 40,
             'icon' => 'UserCog',
             'label_name' => 'Manajemen Pengguna',
             'route_name' => 'tenant.rbac.users.index',
@@ -192,5 +248,6 @@ class TenantMenuSeeder extends Seeder
         ], ['view', 'create', 'update'], $admins);
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();
+        app(MenuService::class)->invalidateAllInContext();
     }
 }

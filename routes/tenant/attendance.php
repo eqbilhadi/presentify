@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Tenant\Attendance\AttendanceReportController;
 use App\Http\Controllers\Tenant\Attendance\CustomFieldSchemaController;
+use App\Http\Controllers\Tenant\Attendance\LeaveRequestController;
 use App\Http\Controllers\Tenant\Attendance\PolicyController;
 use Illuminate\Support\Facades\Route;
 
@@ -39,4 +41,31 @@ Route::middleware(['auth', 'verified'])
                     ->middleware('permission:policies.update')
                     ->name('reset');
             });
+    });
+
+Route::middleware(['auth', 'verified'])
+    ->prefix('leave-requests')
+    ->name('tenant.leave-requests.')
+    ->group(function (): void {
+        Route::get('/', [LeaveRequestController::class, 'index'])
+            ->middleware('permission:leaves.view')
+            ->name('index');
+        Route::post('/', [LeaveRequestController::class, 'store'])
+            ->middleware('permission:leaves.create')
+            ->name('store');
+        Route::patch('/{leaveRequest}/cancel', [LeaveRequestController::class, 'cancel'])
+            ->middleware('permission:leaves.update')
+            ->name('cancel');
+    });
+
+Route::middleware(['auth', 'verified'])
+    ->prefix('attendance/reports')
+    ->name('tenant.attendance.reports.')
+    ->group(function (): void {
+        Route::get('/', [AttendanceReportController::class, 'index'])
+            ->middleware('permission:attendance_reports.view')
+            ->name('index');
+        Route::get('/export', [AttendanceReportController::class, 'export'])
+            ->middleware('permission:attendance_reports.export')
+            ->name('export');
     });
