@@ -59,6 +59,7 @@ class CheckInController extends Controller
             photo: $photo instanceof UploadedFile ? $photo : null,
             ipAddress: $request->ip(),
             actorUser: $user,
+            userAgent: $request->userAgent(),
         );
 
         $message = 'Check-in berhasil dicatat.';
@@ -94,6 +95,7 @@ class CheckInController extends Controller
             photo: $photo instanceof UploadedFile ? $photo : null,
             ipAddress: $request->ip(),
             actorUser: $user,
+            userAgent: $request->userAgent(),
         );
 
         $message = 'Check-out berhasil dicatat.';

@@ -8,9 +8,11 @@ use App\Models\Attendance;
 use App\Models\AttendancePolicy;
 use App\Models\AuditTrail;
 use App\Models\Member;
+use App\Models\MemberDevice;
 use App\Models\Unit;
 use App\Models\User;
 use App\Services\Audit\AuditTrailService;
+use App\Services\Organization\DeviceBindingService;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Http\UploadedFile;
@@ -36,6 +38,7 @@ class AttendanceCheckInService
         private readonly PolicyManagementService $policyManagementService,
         private readonly PolicyEvaluatorService $policyEvaluatorService,
         private readonly LocationIntegrityService $locationIntegrityService,
+        private readonly DeviceBindingService $deviceBindingService,
         private readonly AuditTrailService $auditTrailService,
     ) {}
 
@@ -94,12 +97,18 @@ class AttendanceCheckInService
             ->values()
             ->all();
 
+        $activeDevice = $this->deviceBindingService->findActiveDevice($member);
+        $hasBoundDevice = $activeDevice instanceof MemberDevice
+            || (is_string($member->device_fingerprint) && trim($member->device_fingerprint) !== '');
+
         return [
             'current_member' => [
                 'id' => $member->id,
                 'name' => $member->name,
                 'nip' => $member->nip,
                 'position' => $member->position,
+                'has_bound_device' => $hasBoundDevice,
+                'bound_device_label' => $activeDevice?->device_label,
                 'unit' => $member->unit instanceof Unit ? [
                     'id' => $member->unit->id,
                     'name' => $member->unit->name,
@@ -133,6 +142,7 @@ class AttendanceCheckInService
         ?string $ipAddress = null,
         ?CarbonInterface $at = null,
         ?User $actorUser = null,
+        ?string $userAgent = null,
     ): Attendance {
         $this->ensureMemberIsActive($member);
 
@@ -145,6 +155,7 @@ class AttendanceCheckInService
         $shiftCode = $this->normalizeNullableString($payload['shift_code'] ?? null);
         $clientUuid = $this->normalizeNullableString($payload['client_uuid'] ?? null);
         $deviceFingerprint = $this->normalizeNullableString($payload['device_fingerprint'] ?? null);
+        $deviceLabel = $this->normalizeNullableString($payload['device_label'] ?? null);
         $notes = $this->normalizeNullableString($payload['notes'] ?? null);
         $latitude = is_numeric($payload['latitude'] ?? null) ? (float) $payload['latitude'] : null;
         $longitude = is_numeric($payload['longitude'] ?? null) ? (float) $payload['longitude'] : null;
@@ -180,6 +191,8 @@ class AttendanceCheckInService
                 ]);
             }
         }
+
+        $this->deviceBindingService->assertMatchesBoundDevice($member, $deviceFingerprint);
 
         $methodValidation = $this->validateCaptureRequirements(
             member: $member,
@@ -228,6 +241,8 @@ class AttendanceCheckInService
                 $photoPath,
                 $clientUuid,
                 $deviceFingerprint,
+                $deviceLabel,
+                $userAgent,
                 $livenessMeta,
                 $clientRecordedAt,
                 $notes,
@@ -289,6 +304,15 @@ class AttendanceCheckInService
                     return Attendance::query()->create($attributes);
                 });
 
+                $this->deviceBindingService->bindOrTouchDevice(
+                    member: $member,
+                    incomingFingerprint: $deviceFingerprint,
+                    deviceLabel: $deviceLabel,
+                    userAgent: $userAgent,
+                    at: $now,
+                    actorUser: $actorUser,
+                );
+
                 $this->auditTrailService->record(
                     action: AuditTrail::ACTION_CREATED,
                     auditableType: Attendance::class,
@@ -342,6 +366,7 @@ class AttendanceCheckInService
         ?string $ipAddress = null,
         ?CarbonInterface $at = null,
         ?User $actorUser = null,
+        ?string $userAgent = null,
     ): Attendance {
         $this->ensureMemberIsActive($member);
 
@@ -374,6 +399,7 @@ class AttendanceCheckInService
 
         $method = (string) ($payload['method'] ?? '');
         $deviceFingerprint = $this->normalizeNullableString($payload['device_fingerprint'] ?? null);
+        $deviceLabel = $this->normalizeNullableString($payload['device_label'] ?? null);
         $notes = $this->normalizeNullableString($payload['notes'] ?? null);
         $latitude = is_numeric($payload['latitude'] ?? null) ? (float) $payload['latitude'] : null;
         $longitude = is_numeric($payload['longitude'] ?? null) ? (float) $payload['longitude'] : null;
@@ -381,6 +407,8 @@ class AttendanceCheckInService
         $isMockLocation = filter_var($payload['is_mock_location'] ?? false, FILTER_VALIDATE_BOOLEAN);
         /** @var array<string, mixed>|null $livenessMeta */
         $livenessMeta = is_array($payload['liveness_meta'] ?? null) ? $payload['liveness_meta'] : null;
+
+        $this->deviceBindingService->assertMatchesBoundDevice($member, $deviceFingerprint);
 
         $methodValidation = $this->validateCaptureRequirements(
             member: $member,
@@ -433,6 +461,8 @@ class AttendanceCheckInService
                 $method,
                 $photoPath,
                 $deviceFingerprint,
+                $deviceLabel,
+                $userAgent,
                 $livenessMeta,
                 $notes,
                 $latitude,
@@ -506,6 +536,15 @@ class AttendanceCheckInService
                 });
 
                 $updated = $attendance->refresh();
+
+                $this->deviceBindingService->bindOrTouchDevice(
+                    member: $member,
+                    incomingFingerprint: $deviceFingerprint,
+                    deviceLabel: $deviceLabel,
+                    userAgent: $userAgent,
+                    at: $now,
+                    actorUser: $actorUser,
+                );
 
                 $this->auditTrailService->record(
                     action: AuditTrail::ACTION_UPDATED,

@@ -31,6 +31,10 @@ import { Separator } from '@/components/ui/separator';
 import { Spinner } from '@/components/ui/spinner';
 import { usePermission } from '@/hooks/use-permission';
 import { useTerminology } from '@/hooks/use-terminology';
+import {
+    getDeviceFingerprint,
+    type DeviceFingerprintInfo,
+} from '@/lib/device-fingerprint';
 import checkInRoute from '@/routes/tenant/attendance/check-in';
 import checkOutRoute from '@/routes/tenant/attendance/check-out';
 import type {
@@ -360,6 +364,24 @@ export default function AttendanceCheckInPage({
         accuracyMeters: null,
         errorMessage: null,
     });
+    const [deviceInfo, setDeviceInfo] = useState<DeviceFingerprintInfo | null>(
+        null,
+    );
+
+    useEffect(() => {
+        let active = true;
+
+        console.log(getDeviceFingerprint());
+        void getDeviceFingerprint().then((info) => {
+            if (active) {
+                setDeviceInfo(info);
+            }
+        });
+
+        return () => {
+            active = false;
+        };
+    }, []);
 
     const requestLocation = useCallback(() => {
         if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
@@ -457,25 +479,29 @@ export default function AttendanceCheckInPage({
         }
     };
 
-    const handleSubmit = (event: React.FormEvent) => {
+    const handleSubmit = async (event: React.FormEvent) => {
         event.preventDefault();
 
         const targetUrl = isCheckOutMode
             ? checkOutRoute.store.url()
             : checkInRoute.store.url();
 
+        const resolvedDevice = deviceInfo ?? (await getDeviceFingerprint());
+
         form.transform((data) => ({
             method: data.method,
             shift_code:
                 !isCheckOutMode &&
-                activePolicy?.work_pattern === 'shift' &&
-                data.shift_code !== '' &&
-                data.shift_code !== '__auto__'
+                    activePolicy?.work_pattern === 'shift' &&
+                    data.shift_code !== '' &&
+                    data.shift_code !== '__auto__'
                     ? data.shift_code
                     : undefined,
             latitude: data.latitude,
             longitude: data.longitude,
             accuracy_meters: data.accuracy_meters,
+            device_fingerprint: resolvedDevice.fingerprint,
+            device_label: resolvedDevice.label,
             photo: data.photo,
             liveness_meta: data.liveness_meta
                 ? JSON.stringify(data.liveness_meta)
@@ -499,6 +525,7 @@ export default function AttendanceCheckInPage({
 
     const formErrors = form.errors as Record<string, string | undefined>;
     const topLevelError =
+        formErrors.device_fingerprint ??
         formErrors.check_in ??
         formErrors.check_out ??
         formErrors.policy ??
@@ -557,8 +584,8 @@ export default function AttendanceCheckInPage({
         allowedMethods.length === 3
             ? 'grid-cols-3'
             : allowedMethods.length === 1
-              ? 'grid-cols-1'
-              : 'grid-cols-2';
+                ? 'grid-cols-1'
+                : 'grid-cols-2';
 
     return (
         <>
@@ -654,13 +681,13 @@ export default function AttendanceCheckInPage({
                             </span>
                             <span>
                                 {geoState.status === 'ready' &&
-                                geoState.accuracyMeters !== null
+                                    geoState.accuracyMeters !== null
                                     ? `GPS siap (±${geoState.accuracyMeters} m)`
                                     : geoState.status === 'loading'
-                                      ? 'Mendeteksi GPS...'
-                                      : geoState.status === 'error'
-                                        ? 'GPS tidak tersedia'
-                                        : activePolicy.name}
+                                        ? 'Mendeteksi GPS...'
+                                        : geoState.status === 'error'
+                                            ? 'GPS tidak tersedia'
+                                            : activePolicy.name}
                             </span>
                         </div>
                     )}
@@ -828,11 +855,10 @@ export default function AttendanceCheckInPage({
                                                             !activePolicy ||
                                                             form.processing
                                                         }
-                                                        className={`flex min-h-11 flex-col items-center justify-center gap-1 rounded-lg border px-2 py-2 text-center transition-colors sm:flex-row sm:justify-start sm:gap-2 sm:px-3 sm:text-left ${
-                                                            active
-                                                                ? 'border-primary bg-primary/5 text-foreground'
-                                                                : 'border-border bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground'
-                                                        }`}
+                                                        className={`flex min-h-11 flex-col items-center justify-center gap-1 rounded-lg border px-2 py-2 text-center transition-colors sm:flex-row sm:justify-start sm:gap-2 sm:px-3 sm:text-left ${active
+                                                            ? 'border-primary bg-primary/5 text-foreground'
+                                                            : 'border-border bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground'
+                                                            }`}
                                                     >
                                                         <span
                                                             className={
@@ -865,10 +891,10 @@ export default function AttendanceCheckInPage({
 
                                     {!isCheckOutMode &&
                                         activePolicy?.work_pattern ===
-                                            'shift' &&
+                                        'shift' &&
                                         activePolicy.rules_json.shifts &&
                                         activePolicy.rules_json.shifts.length >
-                                            0 && (
+                                        0 && (
                                             <div className="space-y-2">
                                                 <Label htmlFor="shift_code">
                                                     Jadwal Shift
@@ -959,17 +985,17 @@ export default function AttendanceCheckInPage({
                                                             >
                                                                 {geoState.status ===
                                                                     'loading' && (
-                                                                    <span>
-                                                                        Mendeteksi
-                                                                        koordinat...
-                                                                    </span>
-                                                                )}
+                                                                        <span>
+                                                                            Mendeteksi
+                                                                            koordinat...
+                                                                        </span>
+                                                                    )}
                                                                 {geoState.status ===
                                                                     'ready' &&
                                                                     geoState.latitude !==
-                                                                        null &&
+                                                                    null &&
                                                                     geoState.longitude !==
-                                                                        null && (
+                                                                    null && (
                                                                         <span className="font-medium text-foreground tabular-nums">
                                                                             {
                                                                                 geoState.latitude
@@ -979,27 +1005,27 @@ export default function AttendanceCheckInPage({
                                                                                 geoState.longitude
                                                                             }
                                                                             {geoState.accuracyMeters !==
-                                                                            null
+                                                                                null
                                                                                 ? ` (±${geoState.accuracyMeters} m)`
                                                                                 : ''}
                                                                         </span>
                                                                     )}
                                                                 {geoState.status ===
                                                                     'error' && (
-                                                                    <span className="text-destructive">
-                                                                        {
-                                                                            geoState.errorMessage
-                                                                        }
-                                                                    </span>
-                                                                )}
+                                                                        <span className="text-destructive">
+                                                                            {
+                                                                                geoState.errorMessage
+                                                                            }
+                                                                        </span>
+                                                                    )}
                                                                 {geoState.status ===
                                                                     'idle' && (
-                                                                    <span>
-                                                                        Koordinat
-                                                                        belum
-                                                                        diambil.
-                                                                    </span>
-                                                                )}
+                                                                        <span>
+                                                                            Koordinat
+                                                                            belum
+                                                                            diambil.
+                                                                        </span>
+                                                                    )}
                                                             </div>
                                                         </div>
 
@@ -1011,13 +1037,13 @@ export default function AttendanceCheckInPage({
                                                             }
                                                             disabled={
                                                                 geoState.status ===
-                                                                    'loading' ||
+                                                                'loading' ||
                                                                 form.processing
                                                             }
                                                             className="min-h-11 shrink-0 px-3 text-xs sm:text-sm"
                                                         >
                                                             {geoState.status ===
-                                                            'loading' ? (
+                                                                'loading' ? (
                                                                 <Spinner className="mr-1.5 size-3.5" />
                                                             ) : (
                                                                 <RefreshCw
@@ -1092,13 +1118,13 @@ export default function AttendanceCheckInPage({
                                                         <p className="text-xs leading-relaxed text-muted-foreground">
                                                             {form.data
                                                                 .method ===
-                                                            'wifi_ip'
+                                                                'wifi_ip'
                                                                 ? 'Server akan memverifikasi alamat IP perangkat terhadap daftar jaringan kantor pada kebijakan aktif.'
                                                                 : form.data
-                                                                        .method ===
+                                                                    .method ===
                                                                     'qr_kiosk'
-                                                                  ? 'Mode anjungan QR Kiosk aktif. Pastikan Anda berada di depan perangkat lobi instansi.'
-                                                                  : 'Presensi dicatat langsung dari browser tanpa mewajibkan swafoto kamera.'}
+                                                                    ? 'Mode anjungan QR Kiosk aktif. Pastikan Anda berada di depan perangkat lobi instansi.'
+                                                                    : 'Presensi dicatat langsung dari browser tanpa mewajibkan swafoto kamera.'}
                                                         </p>
                                                     </div>
                                                 </div>
@@ -1196,7 +1222,7 @@ export default function AttendanceCheckInPage({
                                     <p className="mt-1 text-base font-semibold text-foreground tabular-nums">
                                         {formatTimeOnly(
                                             todayAttendance?.check_in_at ??
-                                                null,
+                                            null,
                                             policyTimezone,
                                         )}
                                     </p>
@@ -1219,7 +1245,7 @@ export default function AttendanceCheckInPage({
                                     <p className="mt-1 text-base font-semibold text-foreground tabular-nums">
                                         {formatTimeOnly(
                                             todayAttendance?.check_out_at ??
-                                                null,
+                                            null,
                                             policyTimezone,
                                         )}
                                     </p>
@@ -1290,7 +1316,7 @@ export default function AttendanceCheckInPage({
                                     <Badge variant="secondary">
                                         {
                                             PATTERN_LABELS[
-                                                activePolicy.work_pattern
+                                            activePolicy.work_pattern
                                             ]
                                         }
                                     </Badge>
@@ -1511,8 +1537,8 @@ export default function AttendanceCheckInPage({
                                                     <td className="px-4 py-3 text-xs text-muted-foreground">
                                                         {
                                                             PATTERN_LABELS[
-                                                                item
-                                                                    .work_pattern
+                                                            item
+                                                                .work_pattern
                                                             ]
                                                         }
                                                         {item.shift_code
@@ -1534,9 +1560,9 @@ export default function AttendanceCheckInPage({
                                                     <td className="px-4 py-3 text-xs text-muted-foreground">
                                                         {item.check_in_method
                                                             ? METHOD_META[
-                                                                  item
-                                                                      .check_in_method
-                                                              ].shortLabel
+                                                                item
+                                                                    .check_in_method
+                                                            ].shortLabel
                                                             : '-'}
                                                     </td>
                                                     <td className="px-4 py-3 text-xs tabular-nums">
@@ -1547,14 +1573,14 @@ export default function AttendanceCheckInPage({
                                                         </span>
                                                         {item.late_minutes >
                                                             0 && (
-                                                            <span className="ml-1.5 text-amber-700 dark:text-amber-300">
-                                                                (+
-                                                                {
-                                                                    item.late_minutes
-                                                                }{' '}
-                                                                mnt telat)
-                                                            </span>
-                                                        )}
+                                                                <span className="ml-1.5 text-amber-700 dark:text-amber-300">
+                                                                    (+
+                                                                    {
+                                                                        item.late_minutes
+                                                                    }{' '}
+                                                                    mnt telat)
+                                                                </span>
+                                                            )}
                                                     </td>
                                                     <td className="px-4 py-3">
                                                         <Badge
@@ -1634,9 +1660,9 @@ export default function AttendanceCheckInPage({
                                                     <span className="font-medium text-foreground">
                                                         {item.check_in_method
                                                             ? METHOD_META[
-                                                                  item
-                                                                      .check_in_method
-                                                              ].shortLabel
+                                                                item
+                                                                    .check_in_method
+                                                            ].shortLabel
                                                             : '-'}
                                                     </span>
                                                 </div>

@@ -12,6 +12,7 @@ use App\Models\Delegation;
 use App\Models\LeaveRequest;
 use App\Models\LocationAnomaly;
 use App\Models\Member;
+use App\Models\MemberDevice;
 use App\Models\Menu;
 use App\Models\Role;
 use App\Models\Unit;
@@ -39,6 +40,7 @@ class AuditTrailService
     private const ENTITY_LABELS = [
         Unit::class => 'Unit Kerja',
         Member::class => 'Pegawai',
+        MemberDevice::class => 'Perangkat Pegawai',
         Delegation::class => 'Delegasi Wewenang',
         AttendancePolicy::class => 'Kebijakan Presensi',
         Attendance::class => 'Kehadiran',

@@ -225,6 +225,8 @@ export type AttendanceCheckInMember = {
     name: string;
     nip: string | null;
     position: string | null;
+    has_bound_device?: boolean;
+    bound_device_label?: string | null;
     unit: {
         id: number;
         name: string;

@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
@@ -57,6 +59,20 @@ class Member extends Model
     public function unit(): BelongsTo
     {
         return $this->belongsTo(Unit::class, 'unit_id');
+    }
+
+    /** @return HasMany<MemberDevice, $this> */
+    public function devices(): HasMany
+    {
+        return $this->hasMany(MemberDevice::class, 'member_id');
+    }
+
+    /** @return HasOne<MemberDevice, $this> */
+    public function activeDevice(): HasOne
+    {
+        return $this->hasOne(MemberDevice::class, 'member_id')
+            ->whereNull('revoked_at')
+            ->latestOfMany('id');
     }
 
     /** @return BelongsToMany<Role, $this> */

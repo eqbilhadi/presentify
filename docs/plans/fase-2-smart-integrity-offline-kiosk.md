@@ -74,7 +74,7 @@ Fokus: Mencegah _fake GPS_, absen luar radius, dan titip absen melalui penguncia
         - Pengecualian teraudit bagi pengguna yang memiliki standalone permission `attendance.bypass_geofence`.
     - Integrasi `LocationIntegrityService` ke `AttendanceCheckInService` + unit/feature test untuk semua skenario radius, IP, impossible travel, dan bypass permission.
 
-- [ ] **Langkah 8.2: Device Fingerprinting & Device Binding (1 Akun = 1 Perangkat)**
+- [x] **Langkah 8.2: Device Fingerprinting & Device Binding (1 Akun = 1 Perangkat)**
     - Migrasi Tenant DB: `org_member_devices` (`member_id`, `fingerprint_hash`, `device_label`, `user_agent`, `bound_at`, `last_seen_at`, `revoked_at`, `revoked_by_member_id`, `revoke_reason`).
     - Helper client-side (`resources/js/lib/device-fingerprint.ts`) untuk menghasilkan fingerprint perangkat stabil (SHA-256) dan mengirimkannya otomatis pada setiap request check-in/out.
     - OOP Service: `App\Services\Organization\DeviceBindingService` (binding otomatis pada presensi pertama ke `org_members.device_fingerprint` & `org_member_devices`, validasi kecocokan pada presensi berikutnya, serta penolakan 422/403 informatif jika perangkat berbeda).

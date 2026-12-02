@@ -301,6 +301,7 @@ it('handles normal check-in and check-out across fixed, shift, and flexi-time po
         ->withoutMiddleware(ScopeSessions::class)
         ->post("{$baseUrl}/attendance/check-out", [
             'method' => AttendancePolicy::METHOD_BROWSER_REMOTE,
+            'device_fingerprint' => 'fp-fixed-device-001',
             'notes' => 'Selesai bekerja',
         ])
         ->assertRedirect("{$baseUrl}/attendance/check-in");

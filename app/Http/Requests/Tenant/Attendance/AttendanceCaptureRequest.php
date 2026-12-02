@@ -40,6 +40,7 @@ abstract class AttendanceCaptureRequest extends FormRequest
             'is_mock_location' => ['sometimes', 'boolean'],
             'photo' => ['nullable', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
             'device_fingerprint' => ['nullable', 'string', 'max:128'],
+            'device_label' => ['nullable', 'string', 'max:150'],
             'client_recorded_at' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:500'],
             'liveness_meta' => ['nullable', 'array'],
