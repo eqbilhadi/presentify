@@ -278,3 +278,54 @@ it('tracks cumulative monthly late tolerance across multiple days and caps absor
         ->and($summary['within_tolerance_days'])->toBe(2)
         ->and($summary['late_days'])->toBe(2);
 });
+
+it('evaluates UTC check-in timestamps against the policy configured Indonesian timezone', function () {
+    $evaluator = makeEvaluator();
+
+    $wibPolicy = new AttendancePolicy([
+        'name' => 'Kebijakan WIB',
+        'work_pattern' => AttendancePolicy::PATTERN_FIXED,
+        'rules_json' => [
+            'timezone' => 'Asia/Jakarta',
+            'allowed_methods' => ['gps_selfie'],
+            'working_days' => [1, 2, 3, 4, 5],
+            'late_tolerance_minutes' => 15,
+            'monthly_late_tolerance_minutes' => 120,
+            'fixed' => [
+                'start_time' => '07:30',
+                'end_time' => '16:00',
+                'break_minutes' => 60,
+            ],
+        ],
+    ]);
+
+    $witaPolicy = new AttendancePolicy([
+        'name' => 'Kebijakan WITA',
+        'work_pattern' => AttendancePolicy::PATTERN_FIXED,
+        'rules_json' => [
+            'timezone' => 'Asia/Makassar',
+            'allowed_methods' => ['gps_selfie'],
+            'working_days' => [1, 2, 3, 4, 5],
+            'late_tolerance_minutes' => 15,
+            'monthly_late_tolerance_minutes' => 120,
+            'fixed' => [
+                'start_time' => '07:30',
+                'end_time' => '16:00',
+                'break_minutes' => 60,
+            ],
+        ],
+    ]);
+
+    // 03:41:42 UTC == 10:41:42 WIB (+7) == 11:41:42 WITA (+8).
+    $utcCheckIn = CarbonImmutable::parse('2026-12-02 03:41:42', 'UTC');
+
+    $wibResult = $evaluator->evaluate($wibPolicy, $utcCheckIn);
+    $witaResult = $evaluator->evaluate($witaPolicy, $utcCheckIn);
+
+    expect($wibResult['status'])->toBe('late')
+        ->and($wibResult['raw_late_minutes'])->toBe(191)
+        ->and($wibResult['unexcused_late_minutes'])->toBe(191)
+        ->and($witaResult['status'])->toBe('late')
+        ->and($witaResult['raw_late_minutes'])->toBe(251)
+        ->and($witaResult['unexcused_late_minutes'])->toBe(251);
+});

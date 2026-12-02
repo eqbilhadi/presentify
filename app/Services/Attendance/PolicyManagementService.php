@@ -36,6 +36,7 @@ class PolicyManagementService
      *     }>,
      *     pattern_options: array<int, array{value: string, label: string, description: string}>,
      *     method_options: array<int, array{value: string, label: string, description: string}>,
+     *     timezone_options: array<int, array{value: string, label: string}>,
      *     default_rules_template: array<string, mixed>,
      * }
      */
@@ -176,6 +177,14 @@ class PolicyManagementService
                     'description' => 'Check-in jarak jauh untuk dinas luar atau WFA.',
                 ],
             ],
+            'timezone_options' => array_map(
+                static fn (string $label, string $value): array => [
+                    'value' => $value,
+                    'label' => $label,
+                ],
+                AttendancePolicy::TIMEZONE_OPTIONS,
+                array_keys(AttendancePolicy::TIMEZONE_OPTIONS),
+            ),
             'default_rules_template' => $this->defaultRulesTemplate(),
         ];
     }
@@ -351,6 +360,7 @@ class PolicyManagementService
     public function defaultRulesTemplate(): array
     {
         return [
+            'timezone' => AttendancePolicy::resolveTimezone(),
             'allowed_methods' => [
                 AttendancePolicy::METHOD_GPS_SELFIE,
                 AttendancePolicy::METHOD_QR_KIOSK,
@@ -440,6 +450,7 @@ class PolicyManagementService
         )));
 
         $rulesJson = [
+            'timezone' => AttendancePolicy::resolveTimezone($rawRules['timezone'] ?? null),
             'allowed_methods' => $allowedMethods,
             'working_days' => $workingDays,
             'late_tolerance_minutes' => (int) ($rawRules['late_tolerance_minutes'] ?? 0),

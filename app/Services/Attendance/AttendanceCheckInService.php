@@ -23,6 +23,15 @@ use Throwable;
 
 class AttendanceCheckInService
 {
+    public const MIN_LIVENESS_CONFIDENCE = 0.6;
+
+    /** @var array<int, string> */
+    public const ALLOWED_LIVENESS_CHALLENGES = [
+        'blink',
+        'turn_left',
+        'turn_right',
+    ];
+
     public function __construct(
         private readonly PolicyManagementService $policyManagementService,
         private readonly PolicyEvaluatorService $policyEvaluatorService,
@@ -67,6 +76,10 @@ class AttendanceCheckInService
 
         $member->loadMissing('unit:id,name,code');
         $policy = $this->policyManagementService->resolvePolicyForMember($member);
+        $timezone = $policy instanceof AttendancePolicy
+            ? $policy->timezone()
+            : AttendancePolicy::resolveTimezone();
+        $now = $now->setTimezone($timezone);
 
         $todayRecord = $this->findTodayOrOpenAttendance($member, $now);
 
@@ -98,7 +111,10 @@ class AttendanceCheckInService
                 'code' => $policy->code,
                 'work_pattern' => $policy->work_pattern,
                 'allowed_methods' => $policy->allowedMethods(),
-                'rules_json' => $policy->rules_json,
+                'rules_json' => array_merge(
+                    ['timezone' => $policy->timezone()],
+                    $policy->rules_json,
+                ),
             ] : null,
             'today_attendance' => $todayRecord instanceof Attendance ? $this->formatAttendance($todayRecord) : null,
             'recent_history' => $recentHistory,
@@ -118,9 +134,10 @@ class AttendanceCheckInService
     ): Attendance {
         $this->ensureMemberIsActive($member);
 
-        $now = $at !== null ? CarbonImmutable::instance($at) : CarbonImmutable::now();
-        $attendanceDate = $now->toDateString();
         $policy = $this->resolvePolicyOrFail($member);
+        $now = ($at !== null ? CarbonImmutable::instance($at) : CarbonImmutable::now())
+            ->setTimezone($policy->timezone());
+        $attendanceDate = $now->toDateString();
 
         $method = (string) ($payload['method'] ?? '');
         $shiftCode = $this->normalizeNullableString($payload['shift_code'] ?? null);
@@ -168,6 +185,7 @@ class AttendanceCheckInService
             ipAddress: $ipAddress,
             latitude: $latitude,
             longitude: $longitude,
+            livenessMeta: $livenessMeta,
         );
 
         $usedMonthlyTolerance = $this->getMonthlyUsedToleranceMinutes($member, $now);
@@ -307,7 +325,12 @@ class AttendanceCheckInService
     ): Attendance {
         $this->ensureMemberIsActive($member);
 
-        $now = $at !== null ? CarbonImmutable::instance($at) : CarbonImmutable::now();
+        $preferredPolicy = $this->policyManagementService->resolvePolicyForMember($member);
+        $preferredTimezone = $preferredPolicy instanceof AttendancePolicy
+            ? $preferredPolicy->timezone()
+            : AttendancePolicy::resolveTimezone();
+        $now = ($at !== null ? CarbonImmutable::instance($at) : CarbonImmutable::now())
+            ->setTimezone($preferredTimezone);
         $attendance = $this->resolveOpenAttendanceForCheckOut($member, $now);
 
         if (! $attendance->check_in_at instanceof CarbonInterface) {
@@ -316,17 +339,18 @@ class AttendanceCheckInService
             ]);
         }
 
-        $checkInAt = CarbonImmutable::instance($attendance->check_in_at);
+        $policy = $attendance->policy instanceof AttendancePolicy
+            ? $attendance->policy
+            : $this->resolvePolicyOrFail($member);
+
+        $now = $now->setTimezone($policy->timezone());
+        $checkInAt = CarbonImmutable::instance($attendance->check_in_at)->setTimezone($policy->timezone());
 
         if ($now->lessThan($checkInAt)) {
             throw ValidationException::withMessages([
                 'check_out' => 'Waktu check-out tidak boleh lebih awal daripada waktu check-in.',
             ]);
         }
-
-        $policy = $attendance->policy instanceof AttendancePolicy
-            ? $attendance->policy
-            : $this->resolvePolicyOrFail($member);
 
         $method = (string) ($payload['method'] ?? '');
         $deviceFingerprint = $this->normalizeNullableString($payload['device_fingerprint'] ?? null);
@@ -344,6 +368,7 @@ class AttendanceCheckInService
             ipAddress: $ipAddress,
             latitude: $latitude,
             longitude: $longitude,
+            livenessMeta: $livenessMeta,
         );
 
         $priorMonthlyTolerance = $this->getMonthlyUsedToleranceMinutes($member, $checkInAt, $attendance->id);
@@ -529,6 +554,7 @@ class AttendanceCheckInService
     }
 
     /**
+     * @param  array<string, mixed>|null  $livenessMeta
      * @return array{valid: bool, reasons: array<int, string>, distance_meters: float|null}
      */
     private function validateCaptureRequirements(
@@ -538,6 +564,7 @@ class AttendanceCheckInService
         ?string $ipAddress,
         ?float $latitude,
         ?float $longitude,
+        ?array $livenessMeta = null,
     ): array {
         $validation = $this->policyEvaluatorService->validateMethodAndLocation(
             policy: $policy,
@@ -553,13 +580,64 @@ class AttendanceCheckInService
             ]);
         }
 
-        if ($method === AttendancePolicy::METHOD_GPS_SELFIE && ! $photo instanceof UploadedFile) {
-            throw ValidationException::withMessages([
-                'photo' => 'Foto selfie wajib diunggah saat menggunakan metode GPS + Selfie.',
-            ]);
+        if ($method === AttendancePolicy::METHOD_GPS_SELFIE) {
+            if (! $photo instanceof UploadedFile) {
+                throw ValidationException::withMessages([
+                    'photo' => 'Foto selfie wajib diunggah saat menggunakan metode GPS + Selfie.',
+                ]);
+            }
+
+            $this->validateLivenessMeta($livenessMeta);
         }
 
         return $validation;
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $livenessMeta
+     */
+    private function validateLivenessMeta(?array $livenessMeta): void
+    {
+        if ($livenessMeta === null || $livenessMeta === []) {
+            throw ValidationException::withMessages([
+                'liveness_meta' => 'Verifikasi liveness wajah wajib diselesaikan saat menggunakan metode GPS + Selfie.',
+            ]);
+        }
+
+        if (($livenessMeta['passed'] ?? false) !== true) {
+            throw ValidationException::withMessages([
+                'liveness_meta' => 'Verifikasi liveness wajah belum dinyatakan lulus.',
+            ]);
+        }
+
+        $confidence = $livenessMeta['confidence'] ?? null;
+        if (! is_numeric($confidence) || (float) $confidence < self::MIN_LIVENESS_CONFIDENCE || (float) $confidence > 1.0) {
+            throw ValidationException::withMessages([
+                'liveness_meta' => 'Skor kepercayaan liveness tidak memenuhi ambang batas minimum.',
+            ]);
+        }
+
+        $challenges = $livenessMeta['challenges'] ?? null;
+        if (! is_array($challenges) || $challenges === []) {
+            throw ValidationException::withMessages([
+                'liveness_meta' => 'Daftar tantangan gerakan liveness wajib disertakan.',
+            ]);
+        }
+
+        foreach ($challenges as $challenge) {
+            if (! is_string($challenge) || ! in_array($challenge, self::ALLOWED_LIVENESS_CHALLENGES, true)) {
+                throw ValidationException::withMessages([
+                    'liveness_meta' => 'Jenis tantangan gerakan liveness tidak valid.',
+                ]);
+            }
+        }
+
+        $durationMs = $livenessMeta['duration_ms'] ?? null;
+        if (! is_numeric($durationMs) || (int) $durationMs <= 0) {
+            throw ValidationException::withMessages([
+                'liveness_meta' => 'Durasi verifikasi liveness tidak valid.',
+            ]);
+        }
     }
 
     private function findTodayOrOpenAttendance(Member $member, CarbonImmutable $now): ?Attendance

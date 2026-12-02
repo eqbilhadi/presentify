@@ -36,6 +36,7 @@ export type GeofenceRule = {
 };
 
 export type AttendancePolicyRules = {
+    timezone?: string;
     allowed_methods: AttendanceMethod[];
     working_days: number[];
     late_tolerance_minutes: number;

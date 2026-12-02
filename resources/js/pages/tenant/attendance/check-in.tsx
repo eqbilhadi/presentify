@@ -40,6 +40,7 @@ import type {
     AttendanceRecordItem,
     AttendanceStatus,
     AttendanceWorkPattern,
+    LivenessMetaPayload,
 } from '@/types';
 
 type Props = {
@@ -142,7 +143,22 @@ function renderMethodIcon(method: AttendanceMethod) {
     }
 }
 
-function formatTimeOnly(iso: string | null): string {
+function formatTimezoneShort(timezone?: string): string {
+    switch (timezone) {
+        case 'Asia/Makassar':
+            return 'WITA';
+        case 'Asia/Jayapura':
+            return 'WIT';
+        case 'Asia/Jakarta':
+        case undefined:
+        case '':
+            return 'WIB';
+        default:
+            return timezone;
+    }
+}
+
+function formatTimeOnly(iso: string | null, timeZone?: string): string {
     if (!iso) {
         return '-';
     }
@@ -157,6 +173,7 @@ function formatTimeOnly(iso: string | null): string {
         minute: '2-digit',
         second: '2-digit',
         hour12: false,
+        ...(timeZone ? { timeZone } : {}),
     }).format(date);
 }
 
@@ -193,7 +210,10 @@ function formatMinutesDuration(minutes: number): string {
     return `${hours} jam ${remainder} mnt`;
 }
 
-function formatClockParts(timestampMs: number): {
+function formatClockParts(
+    timestampMs: number,
+    timeZone?: string,
+): {
     time: string;
     date: string;
 } {
@@ -205,12 +225,14 @@ function formatClockParts(timestampMs: number): {
             minute: '2-digit',
             second: '2-digit',
             hour12: false,
+            ...(timeZone ? { timeZone } : {}),
         }).format(date),
         date: new Intl.DateTimeFormat('id-ID', {
             weekday: 'long',
             day: 'numeric',
             month: 'long',
             year: 'numeric',
+            ...(timeZone ? { timeZone } : {}),
         }).format(date),
     };
 }
@@ -228,18 +250,13 @@ function resolveGeolocationError(err: GeolocationPositionError): string {
     }
 }
 
-export default function AttendanceCheckInPage({
-    currentMember,
-    activePolicy,
-    todayAttendance,
-    recentHistory,
+function ServerClock({
     serverTime,
-}: Props) {
-    const { can } = usePermission();
-    const canCreate = can('attendances.create');
-    const employeeLabel = useTerminology('employee', 'Pegawai');
-    const unitLabel = useTerminology('unit', 'Unit Kerja');
-
+    timeZone,
+}: {
+    serverTime: string;
+    timeZone?: string;
+}) {
     const [clockMs, setClockMs] = useState<number>(() => {
         const parsed = new Date(serverTime).getTime();
         return Number.isNaN(parsed) ? Date.now() : parsed;
@@ -260,7 +277,46 @@ export default function AttendanceCheckInPage({
         };
     }, [serverTime]);
 
-    const clockDisplay = useMemo(() => formatClockParts(clockMs), [clockMs]);
+    const clockDisplay = useMemo(
+        () => formatClockParts(clockMs, timeZone),
+        [clockMs, timeZone],
+    );
+
+    return (
+        <div
+            className="flex shrink-0 items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 sm:px-3.5 sm:py-2"
+            aria-live="polite"
+        >
+            <Clock
+                className="hidden size-4 shrink-0 text-primary sm:block"
+                aria-hidden="true"
+            />
+            <div className="text-right sm:text-left">
+                <p className="text-sm leading-none font-semibold tracking-tight text-foreground tabular-nums sm:text-base">
+                    {clockDisplay.time}
+                </p>
+                <p className="mt-1 hidden text-xs text-muted-foreground sm:block">
+                    {clockDisplay.date}
+                </p>
+            </div>
+        </div>
+    );
+}
+
+export default function AttendanceCheckInPage({
+    currentMember,
+    activePolicy,
+    todayAttendance,
+    recentHistory,
+    serverTime,
+}: Props) {
+    const { can } = usePermission();
+    const canCreate = can('attendances.create');
+    const employeeLabel = useTerminology('employee', 'Pegawai');
+    const unitLabel = useTerminology('unit', 'Unit Kerja');
+
+    const policyTimezone = activePolicy?.rules_json.timezone ?? 'Asia/Jakarta';
+    const policyTimezoneLabel = formatTimezoneShort(policyTimezone);
 
     const allowedMethods = useMemo<AttendanceMethod[]>(() => {
         if (!activePolicy || activePolicy.allowed_methods.length === 0) {
@@ -284,6 +340,7 @@ export default function AttendanceCheckInPage({
         longitude: number | null;
         accuracy_meters: number | null;
         photo: File | null;
+        liveness_meta: LivenessMetaPayload | null;
         notes: string;
     }>({
         method: allowedMethods[0],
@@ -292,6 +349,7 @@ export default function AttendanceCheckInPage({
         longitude: null,
         accuracy_meters: null,
         photo: null,
+        liveness_meta: null,
         notes: '',
     });
 
@@ -369,12 +427,29 @@ export default function AttendanceCheckInPage({
         }
     }, [form.data.method, geoState.status, isDayCompleted, requestLocation]);
 
+    const { setData: setFormData } = form;
+
+    const handlePhotoCapture = useCallback(
+        (file: File | null) => {
+            setFormData('photo', file);
+        },
+        [setFormData],
+    );
+
+    const handleLivenessChange = useCallback(
+        (meta: LivenessMetaPayload | null) => {
+            setFormData('liveness_meta', meta);
+        },
+        [setFormData],
+    );
+
     const handleSelectMethod = (method: AttendanceMethod) => {
         form.clearErrors();
         form.setData((prev) => ({
             ...prev,
             method,
             photo: method === 'gps_selfie' ? prev.photo : null,
+            liveness_meta: method === 'gps_selfie' ? prev.liveness_meta : null,
         }));
 
         if (method === 'gps_selfie' && geoState.status === 'idle') {
@@ -402,6 +477,9 @@ export default function AttendanceCheckInPage({
             longitude: data.longitude,
             accuracy_meters: data.accuracy_meters,
             photo: data.photo,
+            liveness_meta: data.liveness_meta
+                ? JSON.stringify(data.liveness_meta)
+                : undefined,
             client_recorded_at: new Date().toISOString(),
             notes: data.notes.trim() !== '' ? data.notes.trim() : undefined,
         }));
@@ -412,6 +490,7 @@ export default function AttendanceCheckInPage({
                 form.setData((prev) => ({
                     ...prev,
                     photo: null,
+                    liveness_meta: null,
                     notes: '',
                 }));
             },
@@ -426,6 +505,7 @@ export default function AttendanceCheckInPage({
         formErrors.member;
 
     const requiresSelfie = form.data.method === 'gps_selfie';
+    const livenessPassed = Boolean(form.data.liveness_meta?.passed);
     const geofenceRule = activePolicy?.rules_json.geofence;
     const isGeofenceRequired = requiresSelfie && Boolean(geofenceRule?.enabled);
     const isSubmitDisabled =
@@ -433,7 +513,7 @@ export default function AttendanceCheckInPage({
         !currentMember ||
         !activePolicy ||
         form.processing ||
-        (requiresSelfie && !form.data.photo);
+        (requiresSelfie && (!form.data.photo || !livenessPassed));
 
     const todayStatusBadge = todayAttendance
         ? STATUS_META[todayAttendance.status]
@@ -444,6 +524,10 @@ export default function AttendanceCheckInPage({
     const submitReadinessHint = useMemo(() => {
         if (!canCreate || !currentMember || !activePolicy) {
             return null;
+        }
+
+        if (requiresSelfie && !livenessPassed) {
+            return 'Selesaikan verifikasi liveness wajah pada kamera terlebih dahulu.';
         }
 
         if (requiresSelfie && !form.data.photo) {
@@ -465,6 +549,7 @@ export default function AttendanceCheckInPage({
         geoState.status,
         isCheckOutMode,
         isGeofenceRequired,
+        livenessPassed,
         requiresSelfie,
     ]);
 
@@ -508,23 +593,10 @@ export default function AttendanceCheckInPage({
                         </p>
                     </div>
 
-                    <div
-                        className="flex shrink-0 items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 sm:px-3.5 sm:py-2"
-                        aria-live="polite"
-                    >
-                        <Clock
-                            className="hidden size-4 shrink-0 text-primary sm:block"
-                            aria-hidden="true"
-                        />
-                        <div className="text-right sm:text-left">
-                            <p className="text-sm leading-none font-semibold tracking-tight text-foreground tabular-nums sm:text-base">
-                                {clockDisplay.time}
-                            </p>
-                            <p className="mt-1 hidden text-xs text-muted-foreground sm:block">
-                                {clockDisplay.date}
-                            </p>
-                        </div>
-                    </div>
+                    <ServerClock
+                        serverTime={serverTime}
+                        timeZone={policyTimezone}
+                    />
                 </header>
 
                 {/* Mobile above-the-fold status and geofence summary strip */}
@@ -973,14 +1045,18 @@ export default function AttendanceCheckInPage({
 
                                                 <CameraCapture
                                                     required
+                                                    livenessRequired
                                                     capturedFile={
                                                         form.data.photo
                                                     }
-                                                    onCapture={(file) =>
-                                                        form.setData(
-                                                            'photo',
-                                                            file,
-                                                        )
+                                                    onCapture={
+                                                        handlePhotoCapture
+                                                    }
+                                                    livenessMeta={
+                                                        form.data.liveness_meta
+                                                    }
+                                                    onLivenessChange={
+                                                        handleLivenessChange
                                                     }
                                                     disabled={
                                                         !canCreate ||
@@ -989,6 +1065,9 @@ export default function AttendanceCheckInPage({
                                                         form.processing
                                                     }
                                                     error={formErrors.photo}
+                                                    livenessError={
+                                                        formErrors.liveness_meta
+                                                    }
                                                     helperText="Kompresi otomatis WebP/JPEG sebelum dikirim."
                                                 />
                                             </div>
@@ -1118,6 +1197,7 @@ export default function AttendanceCheckInPage({
                                         {formatTimeOnly(
                                             todayAttendance?.check_in_at ??
                                                 null,
+                                            policyTimezone,
                                         )}
                                     </p>
                                     {todayAttendance?.check_in_method && (
@@ -1140,6 +1220,7 @@ export default function AttendanceCheckInPage({
                                         {formatTimeOnly(
                                             todayAttendance?.check_out_at ??
                                                 null,
+                                            policyTimezone,
                                         )}
                                     </p>
                                     {todayAttendance?.check_out_method && (
@@ -1233,7 +1314,8 @@ export default function AttendanceCheckInPage({
                                                     {
                                                         activePolicy.rules_json
                                                             .fixed.end_time
-                                                    }
+                                                    }{' '}
+                                                    ({policyTimezoneLabel})
                                                 </dd>
                                             </div>
                                         )}
@@ -1302,6 +1384,16 @@ export default function AttendanceCheckInPage({
                                                 </dd>
                                             </div>
                                         )}
+
+                                    <div className="flex items-center justify-between gap-2">
+                                        <dt className="text-muted-foreground">
+                                            Zona Waktu
+                                        </dt>
+                                        <dd className="font-medium text-foreground">
+                                            {policyTimezoneLabel} (
+                                            {policyTimezone})
+                                        </dd>
+                                    </div>
 
                                     <div className="flex items-center justify-between gap-2">
                                         <dt className="text-muted-foreground">
@@ -1430,11 +1522,13 @@ export default function AttendanceCheckInPage({
                                                     <td className="px-4 py-3 tabular-nums">
                                                         {formatTimeOnly(
                                                             item.check_in_at,
+                                                            policyTimezone,
                                                         )}
                                                     </td>
                                                     <td className="px-4 py-3 tabular-nums">
                                                         {formatTimeOnly(
                                                             item.check_out_at,
+                                                            policyTimezone,
                                                         )}
                                                     </td>
                                                     <td className="px-4 py-3 text-xs text-muted-foreground">
@@ -1508,6 +1602,7 @@ export default function AttendanceCheckInPage({
                                                     <span className="font-medium text-foreground tabular-nums">
                                                         {formatTimeOnly(
                                                             item.check_in_at,
+                                                            policyTimezone,
                                                         )}
                                                     </span>
                                                 </div>
@@ -1518,6 +1613,7 @@ export default function AttendanceCheckInPage({
                                                     <span className="font-medium text-foreground tabular-nums">
                                                         {formatTimeOnly(
                                                             item.check_out_at,
+                                                            policyTimezone,
                                                         )}
                                                     </span>
                                                 </div>

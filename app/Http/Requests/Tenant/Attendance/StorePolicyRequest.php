@@ -58,6 +58,7 @@ class StorePolicyRequest extends FormRequest
             'is_default' => ['sometimes', 'boolean'],
             'is_active' => ['sometimes', 'boolean'],
             'rules_json' => ['required', 'array'],
+            'rules_json.timezone' => ['sometimes', 'nullable', 'string', 'timezone:all'],
             'rules_json.allowed_methods' => ['required', 'array', 'min:1'],
             'rules_json.allowed_methods.*' => ['string', Rule::in(AttendancePolicy::METHODS)],
             'rules_json.working_days' => ['required', 'array', 'min:1'],
@@ -124,6 +125,7 @@ class StorePolicyRequest extends FormRequest
             'rules_json.geofence.radius_meters.required' => 'Radius geofence wajib diisi saat geofence diaktifkan.',
             'rules_json.geofence.radius_meters.min' => 'Radius geofence minimal 10 meter.',
             'rules_json.geofence.radius_meters.max' => 'Radius geofence maksimal 50.000 meter.',
+            'rules_json.timezone.timezone' => 'Zona waktu kebijakan harus berupa zona waktu IANA yang valid.',
         ];
     }
 }

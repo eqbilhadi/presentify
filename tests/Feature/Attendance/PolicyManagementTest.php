@@ -136,6 +136,7 @@ it('creates att_policies table, isolates routes to tenant domains, and enforces 
             ->has('unitOptions')
             ->has('patternOptions')
             ->has('methodOptions')
+            ->has('timezoneOptions')
         );
 
     $this->actingAs($viewer)
@@ -414,5 +415,59 @@ it('validates and persists office geofence coordinates and radius when geofence 
         ->and((float) ($policy->rules_json['geofence']['latitude'] ?? 0))->toBe(-6.922851)
         ->and((float) ($policy->rules_json['geofence']['longitude'] ?? 0))->toBe(109.12606)
         ->and((int) ($policy->rules_json['geofence']['radius_meters'] ?? 0))->toBe(200);
+    tenancy()->end();
+});
+
+it('validates and stores policy timezone option and falls back to application timezone', function () use (&$createdTenants) {
+    $tenant = createPolicyTestTenant($createdTenants, 'poltz');
+    $admin = attachPolicyUser($tenant, 'admin_tenant');
+    $session = [ScopeSessions::$tenantIdKey => $tenant->id];
+
+    $this->actingAs($admin)
+        ->withSession($session)
+        ->postJson("http://{$tenant->slug}.presentify.test/policies", [
+            'name' => 'Kebijakan Timezone Invalid',
+            'work_pattern' => 'fixed',
+            'rules_json' => [
+                'timezone' => 'Mars/Phobos',
+                'allowed_methods' => ['gps_selfie'],
+                'working_days' => [1, 2, 3, 4, 5],
+                'late_tolerance_minutes' => 15,
+                'monthly_late_tolerance_minutes' => 120,
+                'fixed' => [
+                    'start_time' => '07:30',
+                    'end_time' => '16:00',
+                    'break_minutes' => 60,
+                ],
+            ],
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['rules_json.timezone']);
+
+    $this->actingAs($admin)
+        ->withSession($session)
+        ->post("http://{$tenant->slug}.presentify.test/policies", [
+            'name' => 'Kebijakan WITA Makassar',
+            'code' => 'TZ-WITA',
+            'work_pattern' => 'fixed',
+            'rules_json' => [
+                'timezone' => 'Asia/Makassar',
+                'allowed_methods' => ['gps_selfie'],
+                'working_days' => [1, 2, 3, 4, 5],
+                'late_tolerance_minutes' => 15,
+                'monthly_late_tolerance_minutes' => 120,
+                'fixed' => [
+                    'start_time' => '07:30',
+                    'end_time' => '16:00',
+                    'break_minutes' => 60,
+                ],
+            ],
+        ])
+        ->assertRedirect("http://{$tenant->slug}.presentify.test/policies");
+
+    tenancy()->initialize($tenant);
+    $policy = AttendancePolicy::query()->where('code', 'TZ-WITA')->firstOrFail();
+    expect($policy->timezone())->toBe('Asia/Makassar')
+        ->and($policy->rules_json['timezone'] ?? null)->toBe('Asia/Makassar');
     tenancy()->end();
 });

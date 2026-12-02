@@ -62,6 +62,7 @@ type Props = {
     unitOptions: MemberUnitOption[];
     patternOptions: PolicyOptionItem[];
     methodOptions: PolicyOptionItem[];
+    timezoneOptions: Array<{ value: string; label: string }>;
     defaultRulesTemplate: AttendancePolicyRules;
     filters: {
         search: string;
@@ -77,6 +78,7 @@ type PolicyFormState = {
     unit_id: string;
     target_position: string;
     work_pattern: AttendanceWorkPattern;
+    timezone: string;
     priority: string;
     is_default: boolean;
     is_active: boolean;
@@ -139,12 +141,28 @@ function summarizeSchedule(policy: AttendancePolicyItem): string {
     return 'Terjadwal';
 }
 
+function formatTimezoneShort(timezone?: string): string {
+    switch (timezone) {
+        case 'Asia/Makassar':
+            return 'WITA';
+        case 'Asia/Jayapura':
+            return 'WIT';
+        case 'Asia/Jakarta':
+        case undefined:
+        case '':
+            return 'WIB';
+        default:
+            return timezone;
+    }
+}
+
 export default function AttendancePolicyIndex({
     policies,
     summary,
     unitOptions,
     patternOptions,
     methodOptions,
+    timezoneOptions,
     defaultRulesTemplate,
     filters,
 }: Props) {
@@ -183,6 +201,10 @@ export default function AttendancePolicyIndex({
                     : 'none',
             target_position: policy?.target_position ?? '',
             work_pattern: policy?.work_pattern ?? 'fixed',
+            timezone:
+                rules.timezone ??
+                defaultRulesTemplate.timezone ??
+                'Asia/Jakarta',
             priority: String(policy?.priority ?? 100),
             is_default: policy?.is_default ?? false,
             is_active: policy?.is_active ?? true,
@@ -419,6 +441,7 @@ export default function AttendancePolicyIndex({
                 .filter((ip) => ip !== '');
 
             const rulesJson: Record<string, unknown> = {
+                timezone: data.timezone,
                 allowed_methods: data.allowed_methods,
                 working_days: data.working_days,
                 late_tolerance_minutes: Number(
@@ -843,7 +866,14 @@ export default function AttendancePolicyIndex({
                                                         <div className="text-xs text-muted-foreground tabular-nums">
                                                             {summarizeSchedule(
                                                                 policy,
+                                                            )}{' '}
+                                                            (
+                                                            {formatTimezoneShort(
+                                                                policy
+                                                                    .rules_json
+                                                                    .timezone,
                                                             )}
+                                                            )
                                                         </div>
                                                     </td>
                                                     <td className="px-4 py-3 align-top">
@@ -1064,7 +1094,11 @@ export default function AttendancePolicyIndex({
                                                     policy.work_pattern
                                                 ]
                                             }{' '}
-                                            | {summarizeSchedule(policy)}
+                                            | {summarizeSchedule(policy)} (
+                                            {formatTimezoneShort(
+                                                policy.rules_json.timezone,
+                                            )}
+                                            )
                                         </div>
 
                                         {(canUpdate || canDelete) && (
@@ -1336,6 +1370,42 @@ export default function AttendancePolicyIndex({
                                 />
                                 <InputError message={errorMap.priority} />
                             </div>
+                        </div>
+
+                        <div className="space-y-2">
+                            <Label htmlFor="policy-timezone">
+                                Zona Waktu Instansi / Jadwal
+                            </Label>
+                            <Select
+                                value={policyForm.data.timezone}
+                                onValueChange={(value) =>
+                                    policyForm.setData('timezone', value)
+                                }
+                            >
+                                <SelectTrigger
+                                    id="policy-timezone"
+                                    className="w-full"
+                                >
+                                    <SelectValue placeholder="Pilih zona waktu" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {timezoneOptions.map((option) => (
+                                        <SelectItem
+                                            key={option.value}
+                                            value={option.value}
+                                        >
+                                            {option.label}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                            <p className="text-xs text-muted-foreground">
+                                Jam masuk, jam pulang, dan batas keterlambatan
+                                dievaluasi mengikuti zona waktu ini.
+                            </p>
+                            <InputError
+                                message={errorMap['rules_json.timezone']}
+                            />
                         </div>
 
                         {policyForm.data.work_pattern === 'fixed' && (

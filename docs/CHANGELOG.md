@@ -6,6 +6,46 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ## [Unreleased] — Fase 2: Smart Integrity, Offline-First & Mode Kiosk
 
+### 2026-12-02
+
+#### Diperbaiki & Ditambah — Timezone Default `Asia/Jakarta` & Opsi Zona Waktu per Kebijakan Presensi
+
+**Verifikasi:** `php artisan test` -> **167 passed (1828 assertions)**; `npm run build` (`vp build`) -> **2399 modul (0 error)**; `npx tsc --noEmit` -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (109 file)**; `./vendor/bin/phpstan analyse` & `./vendor/bin/pint` -> **0 error**; verifikasi runtime container `presentify-app` -> `APP_TZ=Asia/Jakarta`, `PHP_TZ=Asia/Jakarta`.
+
+- **Default Timezone Aplikasi (`config/app.php`, `.env`, `.env.example`, `phpunit.xml`):** Mengubah default `timezone` Laravel dari `UTC` menjadi `env('APP_TIMEZONE', 'Asia/Jakarta')` agar tanggal presensi dan perbandingan jadwal tidak lagi meleset 7 jam ke waktu UTC.
+- **Konfigurasi Zona Waktu Kebijakan (`app/Models/AttendancePolicy.php`, `app/Http/Requests/Tenant/Attendance/StorePolicyRequest.php`, `app/Services/Attendance/PolicyManagementService.php`, `app/Http/Controllers/Tenant/Attendance/PolicyController.php`):** Menambahkan opsi zona waktu instansi (`Asia/Jakarta` WIB, `Asia/Makassar` WITA, `Asia/Jayapura` WIT) ke `rules_json.timezone` beserta validasi IANA `timezone:all` dan helper `AttendancePolicy::resolveTimezone()`.
+- **Evaluasi Jadwal Sadar Zona Waktu (`app/Services/Attendance/PolicyEvaluatorService.php`, `app/Services/Attendance/AttendanceCheckInService.php`):** Mengonversi timestamp check-in/check-out dan hari kerja ke timezone aktif kebijakan sebelum menghitung keterlambatan, kuota toleransi, dan `attendance_date`.
+- **UI Pengaturan Kebijakan & Halaman Presensi (`resources/js/types/attendance.ts`, `resources/js/pages/tenant/attendance/policies/index.tsx`, `resources/js/pages/tenant/attendance/check-in.tsx`):** Menambahkan pemilih zona waktu pada dialog kebijakan presensi, menampilkan label `WIB`/`WITA`/`WIT` pada tabel kebijakan dan kartu Kebijakan Berlaku, serta memformat jam server dan riwayat presensi mengikuti `rules_json.timezone`.
+- **Regresi Unit & Feature Test (`tests/Unit/Attendance/PolicyEvaluatorServiceTest.php`, `tests/Feature/Attendance/PolicyManagementTest.php`):** Menambahkan pengujian evaluasi timestamp UTC terhadap kebijakan `Asia/Jakarta` dan `Asia/Makassar` serta validasi penyimpanan zona waktu kebijakan.
+
+#### Diubah — Proporsi Bingkai Kamera 4:3 Simetris (`camera-capture.tsx`)
+
+**Verifikasi:** `php artisan test tests/Feature/Attendance/CheckInTest.php` -> **5 passed (107 assertions)**; `npm run build` (`vp build`) -> **2399 modul (0 error)**; `npx tsc --noEmit` -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (109 file)**.
+
+- **Bingkai Kamera 4:3 (`resources/js/components/attendance/camera-capture.tsx`):** Mengganti kontainer pratinjau lebar landscape (`h-[175px] w-full sm:h-[205px]`) menjadi bingkai terpusat `aspect-[4/3]` (`mx-auto w-full max-w-[240px] aspect-[4/3] sm:max-w-[280px]`, dimensi intrinsik `480x360`) agar cocok dengan stream `960x720` tanpa pemotongan atas-bawah berlebih sekaligus menjaga CTA presensi tetap berada di atas lipatan layar mobile (`390x844`) dan desktop (`1440x900`). Padding dan ukuran ikon pada state `starting` serta `error` ikut dirapatkan agar tetap muat rapi di dalam kotak `240x180` pada layar ponsel.
+
+#### Diubah — Upgrade Engine Liveness ke MediaPipe `FaceLandmarker` (478 Landmark + Blendshapes Lokal)
+
+**Verifikasi:** `php artisan test tests/Feature/Attendance/CheckInTest.php` -> **5 passed (107 assertions)**; `npm run build` (`vp build`) -> **2399 modul (0 error)**; `npx tsc --noEmit` -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (109 file)**; uji langsung kamera fisik (`HD WebCam 04f2:b5c5`) via Chrome DevTools -> **aset `/vendor/mediapipe/*` HTTP 200, 0 false positive kursi latar belakang, tantangan `Toleh Kanan` & `Kedip Mata` lulus mulus (`Verifikasi wajah lulus (95%)`)**.
+
+- **Dependensi & Aset Lokal (`package.json`, `public/vendor/mediapipe/`):** Memasang `@mediapipe/tasks-vision` dan menyalin runtime WASM beserta `face_landmarker.task` ke `public/vendor/mediapipe/` agar inferensi berjalan 100% lokal di browser tanpa ketergantungan CDN eksternal maupun API LLM.
+- **Engine Liveness 478 Landmark (`resources/js/lib/liveness/types.ts`, `face-analyzer.ts`, `liveness-engine.ts`):** Mengganti heuristik warna kulit Canvas 2D dengan `FaceLandmarker` (GPU WebGL dengan fallback CPU WASM) yang menghitung jumlah wajah akurat, skor kedipan mata (`eyeBlinkLeft`/`eyeBlinkRight` blendshapes + fallback Eye Aspect Ratio), serta rasio yaw kepala dari landmark hidung-pipi (`#1`, `#234`, `#454`) setelah kalibrasi pose netral.
+
+#### Diperbaiki — Stabilitas Stream Kamera WebRTC & Akurasi Deteksi Wajah Tunggal
+
+**Verifikasi:** `php artisan test tests/Feature/Attendance/CheckInTest.php` -> **5 passed (107 assertions)**; `npm run build` (`vp build`) -> **2398 modul (0 error)**; `npx tsc --noEmit` -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (109 file)**; uji kamera fisik langsung (`HD WebCam 04f2:b5c5`) via Chrome DevTools -> **0 console error, 0 DevTools issue, stream aktif konstan > 56 detik dengan 0 pemanggilan `track.stop()` tak terduga**.
+
+- **Lifecycle Stream Kamera (`resources/js/components/attendance/camera-capture.tsx`, `resources/js/pages/tenant/attendance/check-in.tsx`):** Memperbaiki bug di mana perubahan referensi callback prop (`onLivenessChange`, `onStreamChange`) akibat re-render jam server 1 detik maupun reset state `liveness_meta` memicu cleanup `useEffect([stopStream])` sehingga stream WebRTC langsung dimatikan otomatis sesaat setelah menyala. Callback kini disimpan dalam `ref` stabil, cleanup `MediaStream`/`LivenessEngine` hanya berjalan saat unmount (`[]`), event `track.onended` ditangani ke state error, dan jam server dipisahkan ke komponen `ServerClock` agar tidak me-render ulang form kamera setiap detik.
+- **Filter Klaster Wajah Sekunder (`resources/js/lib/liveness/face-analyzer.ts`):** Menyaring klaster warna hangat berfitur rendah (misal sandaran kursi/dinding) agar tidak salah terhitung sebagai wajah kedua pada fallback Canvas 2D.
+
+#### Ditambah — Langkah 7.3: Client-Side Liveness Detection Engine di Browser React
+
+**Verifikasi:** `php artisan test` -> **165 passed (1814 assertions)**; `npm run build` (`vp build`) -> **2398 modul (0 error)**; `npx tsc --noEmit` -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (109 file)**; `vendor/bin/phpstan analyse` (level 7, `AttendanceCheckInService.php`) -> **0 error**; `vendor/bin/pint --test` (`AttendanceCheckInService.php`, `CheckInTest.php`) -> **passed**.
+
+- **Engine Liveness Client-Side (`resources/js/lib/liveness/types.ts`, `face-analyzer.ts`, `liveness-engine.ts`, `index.ts`):** Deteksi keberadaan wajah tunggal di browser via WebRTC tanpa memanggil API LLM eksternal (memanfaatkan `FaceDetector` API bila tersedia dengan fallback analisis klaster kulit YCbCr + kontras regio mata pada Canvas 2D), dilengkapi tantangan acak berurutan (`blink`, `turn_left`, `turn_right`), kalibrasi baseline, dan batas timeout 25 detik.
+- **Integrasi Kamera & Form Presensi (`resources/js/components/attendance/camera-capture.tsx`, `resources/js/pages/tenant/attendance/check-in.tsx`):** Menjalankan liveness detection otomatis saat stream kamera aktif pada mode `gps_selfie`, mengunci tombol **Ambil Swafoto** dan **Catat Kehadiran Masuk / Kepulangan** hingga tantangan liveness lulus, menyediakan tombol ulangi saat timeout, serta mengirimkan `liveness_meta` (`passed`, `confidence`, `challenges`, `duration_ms`) bersama foto selfie.
+- **Validasi Backend & Pengujian (`app/Services/Attendance/AttendanceCheckInService.php`, `tests/Feature/Attendance/CheckInTest.php`):** Menambahkan `validateLivenessMeta()` untuk memverifikasi keberadaan dan kelengkapan `liveness_meta` (`passed === true`, `confidence >= 0.6`, daftar `challenges` valid, dan `duration_ms > 0`) pada metode `gps_selfie` baik check-in maupun check-out, serta menambahkan skenario feature test penolakan payload kosong/tidak lengkap vs penerimaan payload lengkap.
+
 ### 2026-12-01
 
 #### Diubah — Audit & Penyempurnaan Ergonomi UI/UX Mobile & Desktop Halaman Check-In

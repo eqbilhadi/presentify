@@ -39,6 +39,7 @@ class PolicyController extends Controller
             'unitOptions' => $workspace['unit_options'],
             'patternOptions' => $workspace['pattern_options'],
             'methodOptions' => $workspace['method_options'],
+            'timezoneOptions' => $workspace['timezone_options'],
             'defaultRulesTemplate' => $workspace['default_rules_template'],
             'filters' => [
                 'search' => $search,

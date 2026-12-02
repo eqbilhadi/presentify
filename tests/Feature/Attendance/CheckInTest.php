@@ -527,7 +527,7 @@ it('stores selfie photos to tenant disk and validates gps_selfie requirements', 
         ])
         ->assertRedirect("{$baseUrl}/attendance/check-in");
 
-    // Check-out with selfie.
+    // Check-out with selfie and liveness_meta.
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 16:35:00'));
     $checkOutPhoto = UploadedFile::fake()->image('checkout.webp', 320, 240);
     $this->actingAs($staff['user'])
@@ -537,6 +537,12 @@ it('stores selfie photos to tenant disk and validates gps_selfie requirements', 
             'latitude' => -6.200150,
             'longitude' => 106.816720,
             'photo' => $checkOutPhoto,
+            'liveness_meta' => json_encode([
+                'passed' => true,
+                'confidence' => 0.91,
+                'challenges' => ['turn_right', 'blink'],
+                'duration_ms' => 1850,
+            ], JSON_THROW_ON_ERROR),
         ])
         ->assertRedirect("{$baseUrl}/attendance/check-in");
 
@@ -549,7 +555,138 @@ it('stores selfie photos to tenant disk and validates gps_selfie requirements', 
         ->and(Storage::disk('local')->exists((string) $record->check_out_photo_path))->toBeTrue()
         ->and($record->liveness_meta['passed'] ?? null)->toBeTrue()
         ->and($record->liveness_meta['confidence'] ?? null)->toBe(0.94)
+        ->and($record->liveness_meta['check_out']['passed'] ?? null)->toBeTrue()
+        ->and($record->liveness_meta['check_out']['confidence'] ?? null)->toBe(0.91)
         ->and($record->geo_data['check_in']['distance_meters'] ?? null)->not->toBeNull()
         ->and($record->geo_data['check_out']['distance_meters'] ?? null)->not->toBeNull();
+    tenancy()->end();
+});
+
+it('requires complete liveness_meta when gps_selfie is used and rejects missing or incomplete payloads', function () use (&$createdTenants): void {
+    Storage::fake('local');
+
+    $tenant = createCheckInTenant($createdTenants, 'chkliv');
+    $baseUrl = "http://{$tenant->slug}.presentify.test";
+
+    tenancy()->initialize($tenant);
+    AttendancePolicy::query()->create([
+        'name' => 'Kebijakan Wajib Liveness',
+        'code' => 'LIV-01',
+        'work_pattern' => AttendancePolicy::PATTERN_FIXED,
+        'rules_json' => [
+            'allowed_methods' => [AttendancePolicy::METHOD_GPS_SELFIE],
+            'working_days' => [1, 2, 3, 4, 5, 6, 7],
+            'late_tolerance_minutes' => 15,
+            'monthly_late_tolerance_minutes' => 60,
+            'fixed' => ['start_time' => '08:00', 'end_time' => '16:30', 'break_minutes' => 60],
+        ],
+        'priority' => 10,
+        'is_default' => true,
+        'is_active' => true,
+    ]);
+    tenancy()->end();
+
+    $staff = attachCheckInMember($tenant, 'Pegawai Liveness', 'member');
+
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 07:55:00'));
+
+    $invalidPayloads = [
+        'missing' => null,
+        'not_passed' => [
+            'passed' => false,
+            'confidence' => 0.9,
+            'challenges' => ['blink'],
+            'duration_ms' => 1200,
+        ],
+        'low_confidence' => [
+            'passed' => true,
+            'confidence' => 0.35,
+            'challenges' => ['blink'],
+            'duration_ms' => 1200,
+        ],
+        'empty_challenges' => [
+            'passed' => true,
+            'confidence' => 0.9,
+            'challenges' => [],
+            'duration_ms' => 1200,
+        ],
+        'invalid_challenge_name' => [
+            'passed' => true,
+            'confidence' => 0.9,
+            'challenges' => ['smile'],
+            'duration_ms' => 1200,
+        ],
+        'zero_duration' => [
+            'passed' => true,
+            'confidence' => 0.9,
+            'challenges' => ['blink', 'turn_left'],
+            'duration_ms' => 0,
+        ],
+    ];
+
+    foreach ($invalidPayloads as $livenessPayload) {
+        $body = [
+            'method' => AttendancePolicy::METHOD_GPS_SELFIE,
+            'photo' => UploadedFile::fake()->image('selfie.jpg', 320, 240),
+        ];
+
+        if ($livenessPayload !== null) {
+            $body['liveness_meta'] = $livenessPayload;
+        }
+
+        $this->actingAs($staff['user'])
+            ->withoutMiddleware(ScopeSessions::class)
+            ->postJson("{$baseUrl}/attendance/check-in", $body)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['liveness_meta']);
+    }
+
+    // Complete liveness_meta succeeds on check-in.
+    $this->actingAs($staff['user'])
+        ->withoutMiddleware(ScopeSessions::class)
+        ->postJson("{$baseUrl}/attendance/check-in", [
+            'method' => AttendancePolicy::METHOD_GPS_SELFIE,
+            'photo' => UploadedFile::fake()->image('selfie-ok.jpg', 320, 240),
+            'liveness_meta' => [
+                'passed' => true,
+                'confidence' => 0.89,
+                'challenges' => ['blink', 'turn_right'],
+                'duration_ms' => 1950,
+            ],
+        ])
+        ->assertCreated();
+
+    // Check-out without liveness_meta is rejected for gps_selfie.
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 16:35:00'));
+    $this->actingAs($staff['user'])
+        ->withoutMiddleware(ScopeSessions::class)
+        ->postJson("{$baseUrl}/attendance/check-out", [
+            'method' => AttendancePolicy::METHOD_GPS_SELFIE,
+            'photo' => UploadedFile::fake()->image('selfie-out-missing.jpg', 320, 240),
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['liveness_meta']);
+
+    // Check-out with complete liveness_meta succeeds.
+    $this->actingAs($staff['user'])
+        ->withoutMiddleware(ScopeSessions::class)
+        ->postJson("{$baseUrl}/attendance/check-out", [
+            'method' => AttendancePolicy::METHOD_GPS_SELFIE,
+            'photo' => UploadedFile::fake()->image('selfie-out-ok.jpg', 320, 240),
+            'liveness_meta' => [
+                'passed' => true,
+                'confidence' => 0.92,
+                'challenges' => ['turn_left', 'blink'],
+                'duration_ms' => 1700,
+            ],
+        ])
+        ->assertOk();
+
+    tenancy()->initialize($tenant);
+    $record = Attendance::query()->where('member_id', $staff['member']->id)->firstOrFail();
+    expect($record->liveness_meta['passed'] ?? null)->toBeTrue()
+        ->and($record->liveness_meta['challenges'] ?? null)->toBe(['blink', 'turn_right'])
+        ->and($record->liveness_meta['check_out']['passed'] ?? null)->toBeTrue()
+        ->and($record->liveness_meta['check_out']['challenges'] ?? null)->toBe(['turn_left', 'blink']);
     tenancy()->end();
 });

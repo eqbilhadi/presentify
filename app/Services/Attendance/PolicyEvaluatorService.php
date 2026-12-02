@@ -31,8 +31,9 @@ class PolicyEvaluatorService
         }
 
         $normalized = array_map(static fn (mixed $day): int => (int) $day, $workingDays);
+        $localizedDate = CarbonImmutable::instance($date)->setTimezone($policy->timezone());
 
-        return in_array($date->dayOfWeekIso, $normalized, true);
+        return in_array($localizedDate->dayOfWeekIso, $normalized, true);
     }
 
     public function isMethodAllowed(AttendancePolicy $policy, string $method): bool
@@ -196,8 +197,11 @@ class PolicyEvaluatorService
         int $usedMonthlyLateMinutes = 0,
         ?string $shiftCode = null,
     ): array {
-        $checkIn = CarbonImmutable::instance($checkInAt);
-        $checkOut = $checkOutAt instanceof CarbonInterface ? CarbonImmutable::instance($checkOutAt) : null;
+        $timezone = $policy->timezone();
+        $checkIn = CarbonImmutable::instance($checkInAt)->setTimezone($timezone);
+        $checkOut = $checkOutAt instanceof CarbonInterface
+            ? CarbonImmutable::instance($checkOutAt)->setTimezone($timezone)
+            : null;
 
         if ($checkOut instanceof CarbonImmutable && $checkOut->lessThan($checkIn)) {
             throw new InvalidArgumentException('Waktu pulang tidak boleh lebih awal daripada waktu masuk.');

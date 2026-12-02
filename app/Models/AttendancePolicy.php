@@ -57,6 +57,15 @@ class AttendancePolicy extends Model
         self::METHOD_BROWSER_REMOTE,
     ];
 
+    public const DEFAULT_TIMEZONE = 'Asia/Jakarta';
+
+    /** @var array<string, string> */
+    public const TIMEZONE_OPTIONS = [
+        'Asia/Jakarta' => 'WIB (Asia/Jakarta, UTC+7)',
+        'Asia/Makassar' => 'WITA (Asia/Makassar, UTC+8)',
+        'Asia/Jayapura' => 'WIT (Asia/Jayapura, UTC+9)',
+    ];
+
     protected $table = 'att_policies';
 
     protected $fillable = [
@@ -116,5 +125,29 @@ class AttendancePolicy extends Model
             $raw,
             static fn (mixed $item): bool => is_string($item) && in_array($item, self::METHODS, true),
         ));
+    }
+
+    public static function resolveTimezone(mixed $raw = null): string
+    {
+        if (is_string($raw) && $raw !== '' && in_array($raw, timezone_identifiers_list(), true)) {
+            return $raw;
+        }
+
+        if (function_exists('app') && app()->bound('config')) {
+            $fallback = config('app.timezone', self::DEFAULT_TIMEZONE);
+
+            if (is_string($fallback) && $fallback !== '') {
+                return $fallback;
+            }
+        }
+
+        $runtimeTimezone = date_default_timezone_get();
+
+        return $runtimeTimezone !== '' ? $runtimeTimezone : self::DEFAULT_TIMEZONE;
+    }
+
+    public function timezone(): string
+    {
+        return self::resolveTimezone($this->rules_json['timezone'] ?? null);
     }
 }

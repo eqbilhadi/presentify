@@ -53,7 +53,7 @@ Fokus: Menyediakan endpoint dan UI presensi harian end-to-end dengan verifikasi 
         - Riwayat 7 hari terakhir pegawai di bagian bawah halaman.
     - Perbarui `TenantMenuSeeder` agar route menu `Catat Kehadiran` mengarah ke `tenant.attendance.check-in.index`.
 
-- [ ] **Langkah 7.3: Client-Side Liveness Detection Engine di Browser React**
+- [x] **Langkah 7.3: Client-Side Liveness Detection Engine di Browser React**
     - Modul deteksi wajah & gerakan di sisi klien (`resources/js/lib/liveness/`): deteksi keberadaan wajah tunggal + tantangan acak berurutan (kedip mata / toleh kiri / toleh kanan) di browser via WebRTC tanpa memanggil API LLM eksternal.
     - Integrasi dengan `camera-capture.tsx`: tombol **Catat Kehadiran** tetap terkunci hingga tantangan liveness lulus; hasil skor kepercayaan, jenis tantangan, dan durasi dikirim sebagai `liveness_meta` bersama foto selfie.
     - Validasi backend di `AttendanceCheckInService`: memverifikasi keberadaan dan kelengkapan `liveness_meta` ketika policy mensyaratkan metode `gps_selfie`.
