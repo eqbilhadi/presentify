@@ -48,6 +48,7 @@ class TenantMenuSeeder extends Seeder
             'sort_num' => 10,
             'icon' => 'Fingerprint',
             'label_name' => 'Catat Kehadiran',
+            'route_name' => 'tenant.attendance.check-in.index',
             'url' => '/attendance/check-in',
             'permission_prefix' => 'attendances',
         ], ['view', 'create'], $allEmployees);

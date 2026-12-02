@@ -1,0 +1,473 @@
+import {
+    AlertCircle,
+    Camera,
+    RefreshCw,
+    RotateCcw,
+    VideoOff,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import InputError from '@/components/input-error';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
+
+type CameraState = 'idle' | 'starting' | 'streaming' | 'captured' | 'error';
+
+type Props = {
+    capturedFile: File | null;
+    onCapture: (file: File | null) => void;
+    required?: boolean;
+    disabled?: boolean;
+    captureBlocked?: boolean;
+    error?: string;
+    helperText?: string;
+    livenessSlot?: React.ReactNode;
+    onStreamChange?: (
+        videoElement: HTMLVideoElement | null,
+        active: boolean,
+    ) => void;
+};
+
+const MAX_CAPTURE_DIMENSION = 960;
+
+function formatFileSizeKb(bytes: number): string {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+}
+
+function resolveCameraErrorMessage(err: unknown): string {
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+        return 'Akses kamera memerlukan koneksi HTTPS atau localhost.';
+    }
+
+    if (err instanceof DOMException) {
+        if (
+            err.name === 'NotAllowedError' ||
+            err.name === 'PermissionDeniedError'
+        ) {
+            return 'Izin kamera ditolak oleh browser. Aktifkan izin kamera pada pengaturan situs lalu coba lagi.';
+        }
+        if (
+            err.name === 'NotFoundError' ||
+            err.name === 'DevicesNotFoundError'
+        ) {
+            return 'Perangkat kamera tidak ditemukan pada perangkat ini.';
+        }
+        if (err.name === 'NotReadableError' || err.name === 'TrackStartError') {
+            return 'Kamera sedang digunakan oleh aplikasi lain. Tutup aplikasi tersebut lalu coba lagi.';
+        }
+    }
+
+    return 'Kamera gagal diaktifkan. Periksa perangkat dan izin browser Anda.';
+}
+
+async function canvasToCompressedFile(
+    canvas: HTMLCanvasElement,
+): Promise<File> {
+    const encode = (mime: string, quality: number): Promise<Blob | null> =>
+        new Promise((resolve) => {
+            canvas.toBlob((blob) => resolve(blob), mime, quality);
+        });
+
+    let blob = await encode('image/webp', 0.82);
+    let extension = 'webp';
+
+    if (blob === null || blob.type !== 'image/webp') {
+        blob = await encode('image/jpeg', 0.85);
+        extension = 'jpg';
+    }
+
+    if (blob === null) {
+        throw new Error('Gagal mengompresi foto kamera.');
+    }
+
+    return new File([blob], `selfie-${Date.now()}.${extension}`, {
+        type: blob.type || `image/${extension === 'jpg' ? 'jpeg' : 'webp'}`,
+    });
+}
+
+export function CameraCapture({
+    capturedFile,
+    onCapture,
+    required = false,
+    disabled = false,
+    captureBlocked = false,
+    error,
+    helperText,
+    livenessSlot,
+    onStreamChange,
+}: Props) {
+    const videoRef = useRef<HTMLVideoElement | null>(null);
+    const streamRef = useRef<MediaStream | null>(null);
+
+    const [cameraState, setCameraState] = useState<CameraState>(
+        capturedFile ? 'captured' : 'idle',
+    );
+    const [cameraError, setCameraError] = useState<string | null>(null);
+    const [capturing, setCapturing] = useState(false);
+
+    const previewUrl = useMemo(() => {
+        if (!capturedFile) {
+            return null;
+        }
+
+        return URL.createObjectURL(capturedFile);
+    }, [capturedFile]);
+
+    useEffect(() => {
+        return () => {
+            if (previewUrl) {
+                URL.revokeObjectURL(previewUrl);
+            }
+        };
+    }, [previewUrl]);
+
+    const stopStream = useCallback(() => {
+        if (streamRef.current) {
+            for (const track of streamRef.current.getTracks()) {
+                track.stop();
+            }
+            streamRef.current = null;
+        }
+
+        if (videoRef.current) {
+            videoRef.current.srcObject = null;
+        }
+
+        onStreamChange?.(null, false);
+    }, [onStreamChange]);
+
+    useEffect(() => {
+        return () => {
+            stopStream();
+        };
+    }, [stopStream]);
+
+    useEffect(() => {
+        if (disabled) {
+            stopStream();
+            setCameraState(capturedFile ? 'captured' : 'idle');
+        }
+    }, [disabled, capturedFile, stopStream]);
+
+    useEffect(() => {
+        if (!capturedFile && cameraState === 'captured') {
+            setCameraState('idle');
+        }
+    }, [capturedFile, cameraState]);
+
+    const attachStreamToVideo = useCallback(
+        async (stream: MediaStream) => {
+            const video = videoRef.current;
+            if (!video) {
+                return;
+            }
+
+            video.srcObject = stream;
+            try {
+                await video.play();
+            } catch {
+                // Autoplay with muted+playsInline may settle asynchronously on mobile browsers.
+            }
+
+            onStreamChange?.(video, true);
+        },
+        [onStreamChange],
+    );
+
+    const startCamera = useCallback(async () => {
+        if (disabled) {
+            return;
+        }
+
+        if (
+            typeof navigator === 'undefined' ||
+            !navigator.mediaDevices ||
+            typeof navigator.mediaDevices.getUserMedia !== 'function'
+        ) {
+            setCameraError(
+                typeof window !== 'undefined' && !window.isSecureContext
+                    ? 'Akses kamera memerlukan koneksi HTTPS atau localhost.'
+                    : 'Browser ini tidak mendukung akses kamera WebRTC.',
+            );
+            setCameraState('error');
+            return;
+        }
+
+        stopStream();
+        setCameraError(null);
+        setCameraState('starting');
+
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({
+                video: {
+                    facingMode: 'user',
+                    width: { ideal: 960 },
+                    height: { ideal: 720 },
+                },
+                audio: false,
+            });
+
+            streamRef.current = stream;
+            setCameraState('streaming');
+            await attachStreamToVideo(stream);
+        } catch (err) {
+            stopStream();
+            setCameraError(resolveCameraErrorMessage(err));
+            setCameraState('error');
+        }
+    }, [attachStreamToVideo, disabled, stopStream]);
+
+    const handleCapturePhoto = async () => {
+        const video = videoRef.current;
+        if (!video || video.videoWidth === 0 || video.videoHeight === 0) {
+            setCameraError(
+                'Stream kamera belum siap. Tunggu sesaat lalu coba lagi.',
+            );
+            return;
+        }
+
+        setCapturing(true);
+        setCameraError(null);
+
+        try {
+            const scale = Math.min(
+                1,
+                MAX_CAPTURE_DIMENSION /
+                    Math.max(video.videoWidth, video.videoHeight),
+            );
+            const targetWidth = Math.max(
+                1,
+                Math.round(video.videoWidth * scale),
+            );
+            const targetHeight = Math.max(
+                1,
+                Math.round(video.videoHeight * scale),
+            );
+
+            const canvas = document.createElement('canvas');
+            canvas.width = targetWidth;
+            canvas.height = targetHeight;
+
+            const context = canvas.getContext('2d');
+            if (!context) {
+                throw new Error('Kanvas browser tidak tersedia.');
+            }
+
+            context.drawImage(video, 0, 0, targetWidth, targetHeight);
+            const file = await canvasToCompressedFile(canvas);
+
+            stopStream();
+            onCapture(file);
+            setCameraState('captured');
+        } catch {
+            setCameraError(
+                'Gagal menangkap gambar dari kamera. Silakan ulangi.',
+            );
+        } finally {
+            setCapturing(false);
+        }
+    };
+
+    const handleRetake = async () => {
+        onCapture(null);
+        await startCamera();
+    };
+
+    return (
+        <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <p className="text-sm font-medium text-foreground">
+                        Swafoto Verifikasi
+                        {required ? (
+                            <span className="ml-1 text-destructive">*</span>
+                        ) : (
+                            <span className="ml-1 text-xs font-normal text-muted-foreground">
+                                (Opsional)
+                            </span>
+                        )}
+                    </p>
+                    {helperText && (
+                        <p className="text-xs text-muted-foreground">
+                            {helperText}
+                        </p>
+                    )}
+                </div>
+
+                {capturedFile && (
+                    <span className="rounded-md border border-border bg-muted px-2 py-0.5 text-xs font-medium text-foreground tabular-nums">
+                        {formatFileSizeKb(capturedFile.size)}
+                    </span>
+                )}
+            </div>
+
+            <div className="relative h-[175px] w-full overflow-hidden rounded-lg border border-border bg-muted/40 sm:h-[205px]">
+                <video
+                    ref={videoRef}
+                    width={640}
+                    height={360}
+                    autoPlay
+                    playsInline
+                    muted
+                    className={
+                        cameraState === 'streaming'
+                            ? 'h-full w-full -scale-x-100 object-cover'
+                            : 'hidden'
+                    }
+                />
+
+                {cameraState === 'captured' && previewUrl && (
+                    <img
+                        src={previewUrl}
+                        width={640}
+                        height={360}
+                        alt="Pratinjau swafoto presensi"
+                        className="h-full w-full object-cover"
+                    />
+                )}
+
+                {cameraState === 'idle' && (
+                    <div className="flex h-full flex-col items-center justify-center gap-2 p-3 text-center sm:gap-2.5 sm:p-4">
+                        <div className="flex size-9 items-center justify-center rounded-full border border-border bg-background sm:size-10">
+                            <Camera
+                                className="size-4 text-muted-foreground"
+                                aria-hidden="true"
+                            />
+                        </div>
+                        <div className="space-y-0.5">
+                            <p className="text-sm font-medium text-foreground">
+                                Kamera belum aktif
+                            </p>
+                            <p className="hidden max-w-xs text-xs text-muted-foreground sm:block">
+                                Ambil swafoto terkompresi langsung dari browser.
+                            </p>
+                        </div>
+                        <Button
+                            type="button"
+                            onClick={() => {
+                                void startCamera();
+                            }}
+                            disabled={disabled}
+                            className="min-h-11"
+                        >
+                            <Camera
+                                className="mr-2 size-4"
+                                aria-hidden="true"
+                            />
+                            Aktifkan Kamera
+                        </Button>
+                    </div>
+                )}
+
+                {cameraState === 'starting' && (
+                    <div
+                        className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center"
+                        aria-live="polite"
+                    >
+                        <Spinner className="size-5" />
+                        <p className="text-sm text-muted-foreground">
+                            Meminta izin dan menyiapkan kamera...
+                        </p>
+                    </div>
+                )}
+
+                {cameraState === 'error' && (
+                    <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+                        <div className="flex size-12 items-center justify-center rounded-full border border-destructive/30 bg-destructive/10">
+                            <VideoOff
+                                className="size-5 text-destructive"
+                                aria-hidden="true"
+                            />
+                        </div>
+                        <div className="space-y-1">
+                            <p className="text-sm font-medium text-foreground">
+                                Kamera tidak tersedia
+                            </p>
+                            <p className="max-w-sm text-xs text-muted-foreground">
+                                {cameraError}
+                            </p>
+                        </div>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => {
+                                void startCamera();
+                            }}
+                            disabled={disabled}
+                            className="min-h-11"
+                        >
+                            <RefreshCw
+                                className="mr-2 size-4"
+                                aria-hidden="true"
+                            />
+                            Coba Aktifkan Ulang
+                        </Button>
+                    </div>
+                )}
+            </div>
+
+            {livenessSlot}
+
+            {cameraError && cameraState !== 'error' && (
+                <Alert variant="destructive">
+                    <AlertCircle className="size-4" aria-hidden="true" />
+                    <AlertDescription>{cameraError}</AlertDescription>
+                </Alert>
+            )}
+
+            {cameraState === 'streaming' && (
+                <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                        type="button"
+                        onClick={() => {
+                            void handleCapturePhoto();
+                        }}
+                        disabled={disabled || capturing || captureBlocked}
+                        className="min-h-11 flex-1 sm:flex-initial"
+                    >
+                        {capturing ? (
+                            <Spinner className="mr-2 size-4" />
+                        ) : (
+                            <Camera
+                                className="mr-2 size-4"
+                                aria-hidden="true"
+                            />
+                        )}
+                        Ambil Swafoto
+                    </Button>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                            stopStream();
+                            setCameraState('idle');
+                        }}
+                        disabled={disabled || capturing}
+                        className="min-h-11"
+                    >
+                        Matikan Kamera
+                    </Button>
+                </div>
+            )}
+
+            {cameraState === 'captured' && (
+                <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                            void handleRetake();
+                        }}
+                        disabled={disabled}
+                        className="min-h-11"
+                    >
+                        <RotateCcw className="mr-2 size-4" aria-hidden="true" />
+                        Ulangi Foto
+                    </Button>
+                </div>
+            )}
+
+            <InputError message={error} />
+        </div>
+    );
+}

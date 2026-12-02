@@ -430,7 +430,7 @@ export default function LeaveRequestsIndex({
                                                 <Badge variant="outline">
                                                     {
                                                         REQUEST_TYPE_LABELS[
-                                                        leave.request_type
+                                                            leave.request_type
                                                         ]
                                                     }
                                                 </Badge>
@@ -479,7 +479,7 @@ export default function LeaveRequestsIndex({
                                                         }
                                                     >
                                                         {cancellingId ===
-                                                            leave.id ? (
+                                                        leave.id ? (
                                                             <Spinner
                                                                 className="size-4"
                                                                 aria-hidden="true"
@@ -684,7 +684,7 @@ export default function LeaveRequestsIndex({
                                     Jejak Persetujuan{' '}
                                     {
                                         REQUEST_TYPE_LABELS[
-                                        detailRequest.request_type
+                                            detailRequest.request_type
                                         ]
                                     }
                                 </DialogTitle>
@@ -712,10 +712,10 @@ export default function LeaveRequestsIndex({
                                                 {step.acted_by_member_name
                                                     ? `Oleh ${step.acted_by_member_name}${step.delegation_from_name ? ` (Plt. ${step.delegation_from_name})` : ''}`
                                                     : step.assigned_member_name
-                                                        ? `Target: ${step.assigned_member_name}`
-                                                        : step.approver_role_name
-                                                            ? `Peran: ${step.approver_role_name}`
-                                                            : 'Menunggu penanggung jawab'}
+                                                      ? `Target: ${step.assigned_member_name}`
+                                                      : step.approver_role_name
+                                                        ? `Peran: ${step.approver_role_name}`
+                                                        : 'Menunggu penanggung jawab'}
                                             </div>
                                             {step.decision_notes && (
                                                 <p className="mt-1 text-foreground">

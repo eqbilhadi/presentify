@@ -40,6 +40,8 @@ class StorePolicyRequest extends FormRequest
         $policyId = $policy instanceof AttendancePolicy ? $policy->id : null;
         $pattern = (string) $this->input('work_pattern', AttendancePolicy::PATTERN_FIXED);
 
+        $geofenceEnabled = filter_var($this->input('rules_json.geofence.enabled', false), FILTER_VALIDATE_BOOLEAN);
+
         $rules = [
             'name' => ['required', 'string', 'max:150'],
             'code' => [
@@ -64,9 +66,9 @@ class StorePolicyRequest extends FormRequest
             'rules_json.monthly_late_tolerance_minutes' => ['required', 'integer', 'min:0', 'max:1440'],
             'rules_json.geofence' => ['sometimes', 'array'],
             'rules_json.geofence.enabled' => ['sometimes', 'boolean'],
-            'rules_json.geofence.latitude' => ['nullable', 'numeric', 'between:-90,90'],
-            'rules_json.geofence.longitude' => ['nullable', 'numeric', 'between:-180,180'],
-            'rules_json.geofence.radius_meters' => ['nullable', 'integer', 'min:10', 'max:50000'],
+            'rules_json.geofence.latitude' => [Rule::requiredIf($geofenceEnabled), 'nullable', 'numeric', 'between:-90,90'],
+            'rules_json.geofence.longitude' => [Rule::requiredIf($geofenceEnabled), 'nullable', 'numeric', 'between:-180,180'],
+            'rules_json.geofence.radius_meters' => [Rule::requiredIf($geofenceEnabled), 'nullable', 'integer', 'min:10', 'max:50000'],
             'rules_json.allowed_ips' => ['nullable', 'array'],
             'rules_json.allowed_ips.*' => ['string', 'max:45'],
             'custom_fields_schema' => ['nullable', 'array'],
@@ -115,6 +117,13 @@ class StorePolicyRequest extends FormRequest
             'rules_json.shifts.required' => 'Minimal satu jadwal shift wajib ditambahkan.',
             'rules_json.shifts.min' => 'Minimal satu jadwal shift wajib ditambahkan.',
             'rules_json.flexi.required_daily_minutes.required' => 'Durasi kerja harian wajib diisi untuk pola flexi-time.',
+            'rules_json.geofence.latitude.required' => 'Latitude kantor wajib diisi saat geofence diaktifkan.',
+            'rules_json.geofence.latitude.between' => 'Latitude kantor harus berada di antara -90 hingga 90.',
+            'rules_json.geofence.longitude.required' => 'Longitude kantor wajib diisi saat geofence diaktifkan.',
+            'rules_json.geofence.longitude.between' => 'Longitude kantor harus berada di antara -180 hingga 180.',
+            'rules_json.geofence.radius_meters.required' => 'Radius geofence wajib diisi saat geofence diaktifkan.',
+            'rules_json.geofence.radius_meters.min' => 'Radius geofence minimal 10 meter.',
+            'rules_json.geofence.radius_meters.max' => 'Radius geofence maksimal 50.000 meter.',
         ];
     }
 }

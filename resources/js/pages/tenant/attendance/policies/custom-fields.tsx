@@ -264,8 +264,8 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
             nextType === 'select' && current.options.length === 0
                 ? [{ value: 'opsi_1', label: 'Opsi 1' }]
                 : nextType === 'select'
-                    ? current.options
-                    : [];
+                  ? current.options
+                  : [];
 
         updateField(index, {
             type: nextType,
@@ -627,17 +627,17 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                                         .length === 0
                                                         ? 'Semua Jenis'
                                                         : (
-                                                            field.request_types ??
-                                                            []
-                                                        )
-                                                            .map(
-                                                                (reqType) =>
-                                                                    requestTypeLabelMap[
-                                                                    reqType
-                                                                    ] ??
-                                                                    reqType,
-                                                            )
-                                                            .join(', ')}
+                                                              field.request_types ??
+                                                              []
+                                                          )
+                                                              .map(
+                                                                  (reqType) =>
+                                                                      requestTypeLabelMap[
+                                                                          reqType
+                                                                      ] ??
+                                                                      reqType,
+                                                              )
+                                                              .join(', ')}
                                                 </Badge>
                                             </div>
 
@@ -667,7 +667,7 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                                             index ===
                                                             form.data.fields
                                                                 .length -
-                                                            1
+                                                                1
                                                         }
                                                         onClick={() =>
                                                             moveField(index, 1)
@@ -722,16 +722,16 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                                                 'field_',
                                                             ) ||
                                                             field.key ===
-                                                            toSnakeKey(
-                                                                field.label,
-                                                            );
+                                                                toSnakeKey(
+                                                                    field.label,
+                                                                );
                                                         updateField(index, {
                                                             label: nextLabel,
                                                             ...(shouldAutoKey &&
-                                                                generatedKey !== ''
+                                                            generatedKey !== ''
                                                                 ? {
-                                                                    key: generatedKey,
-                                                                }
+                                                                      key: generatedKey,
+                                                                  }
                                                                 : {}),
                                                         });
                                                     }}
@@ -740,7 +740,7 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                                 <InputError
                                                     message={
                                                         errorMap[
-                                                        `fields.${index}.label`
+                                                            `fields.${index}.label`
                                                         ]
                                                     }
                                                 />
@@ -768,7 +768,7 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                                 <InputError
                                                     message={
                                                         errorMap[
-                                                        `fields.${index}.key`
+                                                            `fields.${index}.key`
                                                         ]
                                                     }
                                                 />
@@ -890,13 +890,13 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                                                         event
                                                                             .target
                                                                             .value ===
-                                                                            ''
+                                                                        ''
                                                                             ? null
                                                                             : Number(
-                                                                                event
-                                                                                    .target
-                                                                                    .value,
-                                                                            ),
+                                                                                  event
+                                                                                      .target
+                                                                                      .value,
+                                                                              ),
                                                                 },
                                                             })
                                                         }
@@ -925,13 +925,13 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                                                         event
                                                                             .target
                                                                             .value ===
-                                                                            ''
+                                                                        ''
                                                                             ? null
                                                                             : Number(
-                                                                                event
-                                                                                    .target
-                                                                                    .value,
-                                                                            ),
+                                                                                  event
+                                                                                      .target
+                                                                                      .value,
+                                                                              ),
                                                                 },
                                                             })
                                                         }
@@ -939,7 +939,7 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                                     <InputError
                                                         message={
                                                             errorMap[
-                                                            `fields.${index}.validation.max`
+                                                                `fields.${index}.validation.max`
                                                             ]
                                                         }
                                                     />
@@ -1059,7 +1059,7 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                                 <InputError
                                                     message={
                                                         errorMap[
-                                                        `fields.${index}.options`
+                                                            `fields.${index}.options`
                                                         ]
                                                     }
                                                 />
@@ -1107,7 +1107,7 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                                                                 index,
                                                                                 option.value,
                                                                                 state ===
-                                                                                true,
+                                                                                    true,
                                                                             )
                                                                         }
                                                                     />
@@ -1168,10 +1168,11 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                     role="tab"
                                     aria-selected={previewTab === 'form'}
                                     onClick={() => setPreviewTab('form')}
-                                    className={`flex min-h-8 items-center justify-center gap-1.5 rounded px-2 text-xs font-medium transition-colors ${previewTab === 'form'
+                                    className={`flex min-h-8 items-center justify-center gap-1.5 rounded px-2 text-xs font-medium transition-colors ${
+                                        previewTab === 'form'
                                             ? 'bg-background text-foreground shadow-xs'
                                             : 'text-muted-foreground hover:text-foreground'
-                                        }`}
+                                    }`}
                                 >
                                     <Eye
                                         className="size-3.5"
@@ -1184,10 +1185,11 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                     role="tab"
                                     aria-selected={previewTab === 'schema'}
                                     onClick={() => setPreviewTab('schema')}
-                                    className={`flex min-h-8 items-center justify-center gap-1.5 rounded px-2 text-xs font-medium transition-colors ${previewTab === 'schema'
+                                    className={`flex min-h-8 items-center justify-center gap-1.5 rounded px-2 text-xs font-medium transition-colors ${
+                                        previewTab === 'schema'
                                             ? 'bg-background text-foreground shadow-xs'
                                             : 'text-muted-foreground hover:text-foreground'
-                                        }`}
+                                    }`}
                                 >
                                     <FileJson
                                         className="size-3.5"
@@ -1215,8 +1217,8 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                         onValueChange={(value) => {
                                             setPreviewRequestType(
                                                 value as
-                                                | 'all'
-                                                | PolicyLeaveRequestType,
+                                                    | 'all'
+                                                    | PolicyLeaveRequestType,
                                             );
                                             setPreviewErrors({});
                                             setPreviewValidFeedback(null);
@@ -1247,7 +1249,7 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                 </div>
 
                                 {form.data.fields.length > 0 &&
-                                    previewFields.length === 0 ? (
+                                previewFields.length === 0 ? (
                                     <div className="rounded-md border border-dashed bg-muted/20 px-4 py-6 text-center text-xs text-muted-foreground">
                                         Tidak ada field tambahan untuk jenis
                                         pengajuan ini. Pegawai cukup mengisi

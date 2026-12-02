@@ -3,10 +3,26 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Tenant\Attendance\AttendanceReportController;
+use App\Http\Controllers\Tenant\Attendance\CheckInController;
 use App\Http\Controllers\Tenant\Attendance\CustomFieldSchemaController;
 use App\Http\Controllers\Tenant\Attendance\LeaveRequestController;
 use App\Http\Controllers\Tenant\Attendance\PolicyController;
 use Illuminate\Support\Facades\Route;
+
+Route::middleware(['auth', 'verified'])
+    ->prefix('attendance')
+    ->name('tenant.attendance.')
+    ->group(function (): void {
+        Route::get('/check-in', [CheckInController::class, 'index'])
+            ->middleware('permission:attendances.view')
+            ->name('check-in.index');
+        Route::post('/check-in', [CheckInController::class, 'checkIn'])
+            ->middleware('permission:attendances.create')
+            ->name('check-in.store');
+        Route::post('/check-out', [CheckInController::class, 'checkOut'])
+            ->middleware('permission:attendances.create')
+            ->name('check-out.store');
+    });
 
 Route::middleware(['auth', 'verified'])
     ->prefix('policies')

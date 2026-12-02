@@ -345,3 +345,74 @@ it('resolves the most specific active policy by unit lineage, target position, a
         ->and($service->resolvePolicyForMember($staffChildGeneral)?->id)->toBe($rootPolicy->id)
         ->and($service->resolvePolicyForMember($staffCourier)?->id)->toBe($positionPolicy->id);
 });
+
+it('validates and persists office geofence coordinates and radius when geofence is enabled', function () use (&$createdTenants) {
+    $tenant = createPolicyTestTenant($createdTenants, 'polgeo');
+    $admin = attachPolicyUser($tenant, 'admin_tenant');
+    $session = [ScopeSessions::$tenantIdKey => $tenant->id];
+
+    // Missing latitude/longitude when geofence is enabled fails validation.
+    $this->actingAs($admin)
+        ->withSession($session)
+        ->postJson("http://{$tenant->slug}.presentify.test/policies", [
+            'name' => 'Kebijakan Geofence Tidak Lengkap',
+            'work_pattern' => 'fixed',
+            'rules_json' => [
+                'allowed_methods' => ['gps_selfie'],
+                'working_days' => [1, 2, 3, 4, 5],
+                'late_tolerance_minutes' => 15,
+                'monthly_late_tolerance_minutes' => 120,
+                'fixed' => [
+                    'start_time' => '08:00',
+                    'end_time' => '16:30',
+                    'break_minutes' => 60,
+                ],
+                'geofence' => [
+                    'enabled' => true,
+                    'latitude' => null,
+                    'longitude' => null,
+                    'radius_meters' => 150,
+                ],
+            ],
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors([
+            'rules_json.geofence.latitude',
+            'rules_json.geofence.longitude',
+        ]);
+
+    // Valid geofence coordinates & radius are saved cleanly.
+    $this->actingAs($admin)
+        ->withSession($session)
+        ->post("http://{$tenant->slug}.presentify.test/policies", [
+            'name' => 'Kebijakan Geofence Kantor',
+            'code' => 'GEO-01',
+            'work_pattern' => 'fixed',
+            'rules_json' => [
+                'allowed_methods' => ['gps_selfie'],
+                'working_days' => [1, 2, 3, 4, 5],
+                'late_tolerance_minutes' => 15,
+                'monthly_late_tolerance_minutes' => 120,
+                'fixed' => [
+                    'start_time' => '08:00',
+                    'end_time' => '16:30',
+                    'break_minutes' => 60,
+                ],
+                'geofence' => [
+                    'enabled' => true,
+                    'latitude' => -6.922851,
+                    'longitude' => 109.12606,
+                    'radius_meters' => 200,
+                ],
+            ],
+        ])
+        ->assertRedirect("http://{$tenant->slug}.presentify.test/policies");
+
+    tenancy()->initialize($tenant);
+    $policy = AttendancePolicy::query()->where('code', 'GEO-01')->firstOrFail();
+    expect($policy->rules_json['geofence']['enabled'] ?? null)->toBeTrue()
+        ->and((float) ($policy->rules_json['geofence']['latitude'] ?? 0))->toBe(-6.922851)
+        ->and((float) ($policy->rules_json['geofence']['longitude'] ?? 0))->toBe(109.12606)
+        ->and((int) ($policy->rules_json['geofence']['radius_meters'] ?? 0))->toBe(200);
+    tenancy()->end();
+});

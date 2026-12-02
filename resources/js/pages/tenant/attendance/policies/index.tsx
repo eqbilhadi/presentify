@@ -3,6 +3,7 @@ import {
     AlertCircle,
     BookOpen,
     ListPlus,
+    MapPin,
     Pencil,
     Plus,
     Power,
@@ -256,6 +257,8 @@ export default function AttendancePolicyIndex({
         useState<AttendancePolicyItem | null>(null);
     const [deleting, setDeleting] = useState(false);
     const [actionError, setActionError] = useState<string | null>(null);
+    const [geoCapturing, setGeoCapturing] = useState(false);
+    const [geoCaptureError, setGeoCaptureError] = useState<string | null>(null);
 
     const hasActiveFilter =
         filters.search.trim() !== '' ||
@@ -301,6 +304,7 @@ export default function AttendancePolicyIndex({
 
     function openCreateDialog() {
         setEditingPolicy(null);
+        setGeoCaptureError(null);
         policyForm.clearErrors();
         policyForm.setData(buildInitialForm(null));
         setFormDialogOpen(true);
@@ -308,9 +312,51 @@ export default function AttendancePolicyIndex({
 
     function openEditDialog(policy: AttendancePolicyItem) {
         setEditingPolicy(policy);
+        setGeoCaptureError(null);
         policyForm.clearErrors();
         policyForm.setData(buildInitialForm(policy));
         setFormDialogOpen(true);
+    }
+
+    function captureCurrentOfficeLocation() {
+        if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+            setGeoCaptureError(
+                'Browser tidak mendukung Geolocation API untuk mengambil koordinat.',
+            );
+            return;
+        }
+
+        setGeoCapturing(true);
+        setGeoCaptureError(null);
+
+        navigator.geolocation.getCurrentPosition(
+            (position) => {
+                policyForm.setData((prev) => ({
+                    ...prev,
+                    geofence_enabled: true,
+                    geofence_latitude: position.coords.latitude.toFixed(6),
+                    geofence_longitude: position.coords.longitude.toFixed(6),
+                }));
+                setGeoCapturing(false);
+            },
+            (err) => {
+                if (err.code === err.PERMISSION_DENIED) {
+                    setGeoCaptureError(
+                        'Izin lokasi ditolak browser. Anda dapat mengisi Latitude dan Longitude secara manual.',
+                    );
+                } else {
+                    setGeoCaptureError(
+                        'Gagal membaca koordinat GPS saat ini. Silakan isi manual atau coba lagi.',
+                    );
+                }
+                setGeoCapturing(false);
+            },
+            {
+                enableHighAccuracy: true,
+                timeout: 12000,
+                maximumAge: 15000,
+            },
+        );
     }
 
     function toggleMethod(method: AttendanceMethod, checked: boolean) {
@@ -819,6 +865,26 @@ export default function AttendancePolicyIndex({
                                                                 </Badge>
                                                             ))}
                                                         </div>
+                                                        {policy.rules_json
+                                                            .geofence
+                                                            ?.enabled && (
+                                                            <div className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground tabular-nums">
+                                                                <MapPin
+                                                                    className="size-3 shrink-0"
+                                                                    aria-hidden="true"
+                                                                />
+                                                                <span>
+                                                                    Geofence{' '}
+                                                                    {
+                                                                        policy
+                                                                            .rules_json
+                                                                            .geofence
+                                                                            .radius_meters
+                                                                    }{' '}
+                                                                    m
+                                                                </span>
+                                                            </div>
+                                                        )}
                                                     </td>
                                                     <td className="px-4 py-3 align-top text-xs tabular-nums">
                                                         <div>
@@ -1740,6 +1806,172 @@ export default function AttendancePolicyIndex({
                                 }
                                 placeholder="Contoh: 192.168.1.1, 10.10.0.0/24"
                             />
+                        </div>
+
+                        <div className="space-y-3 rounded-lg border bg-muted/20 p-3.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                    <Checkbox
+                                        id="policy-geofence-enabled"
+                                        checked={
+                                            policyForm.data.geofence_enabled
+                                        }
+                                        onCheckedChange={(checked) => {
+                                            setGeoCaptureError(null);
+                                            policyForm.setData(
+                                                'geofence_enabled',
+                                                checked === true,
+                                            );
+                                        }}
+                                    />
+                                    <Label
+                                        htmlFor="policy-geofence-enabled"
+                                        className="cursor-pointer font-medium"
+                                    >
+                                        Aktifkan Geofence GPS Kantor
+                                    </Label>
+                                </div>
+
+                                {policyForm.data.geofence_enabled && (
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={captureCurrentOfficeLocation}
+                                        disabled={
+                                            geoCapturing ||
+                                            policyForm.processing
+                                        }
+                                    >
+                                        {geoCapturing ? (
+                                            <Spinner
+                                                className="mr-1.5 size-3.5"
+                                                aria-hidden="true"
+                                            />
+                                        ) : (
+                                            <MapPin
+                                                className="mr-1.5 size-3.5"
+                                                aria-hidden="true"
+                                            />
+                                        )}
+                                        Ambil Lokasi Saat Ini
+                                    </Button>
+                                )}
+                            </div>
+
+                            <p className="text-xs text-muted-foreground">
+                                Membatasi presensi metode GPS + Selfie agar
+                                hanya dapat dilakukan di dalam radius titik
+                                koordinat kantor.
+                            </p>
+
+                            {geoCaptureError && (
+                                <p className="text-xs text-destructive">
+                                    {geoCaptureError}
+                                </p>
+                            )}
+
+                            {policyForm.data.geofence_enabled && (
+                                <div className="grid gap-3 pt-1 sm:grid-cols-3">
+                                    <div className="space-y-2">
+                                        <Label htmlFor="geofence-latitude">
+                                            Latitude Kantor *
+                                        </Label>
+                                        <Input
+                                            id="geofence-latitude"
+                                            type="number"
+                                            step="any"
+                                            min={-90}
+                                            max={90}
+                                            value={
+                                                policyForm.data
+                                                    .geofence_latitude
+                                            }
+                                            onChange={(event) =>
+                                                policyForm.setData(
+                                                    'geofence_latitude',
+                                                    event.target.value,
+                                                )
+                                            }
+                                            placeholder="-6.200000"
+                                            required
+                                            className="tabular-nums"
+                                        />
+                                        <InputError
+                                            message={
+                                                errorMap[
+                                                    'rules_json.geofence.latitude'
+                                                ]
+                                            }
+                                        />
+                                    </div>
+
+                                    <div className="space-y-2">
+                                        <Label htmlFor="geofence-longitude">
+                                            Longitude Kantor *
+                                        </Label>
+                                        <Input
+                                            id="geofence-longitude"
+                                            type="number"
+                                            step="any"
+                                            min={-180}
+                                            max={180}
+                                            value={
+                                                policyForm.data
+                                                    .geofence_longitude
+                                            }
+                                            onChange={(event) =>
+                                                policyForm.setData(
+                                                    'geofence_longitude',
+                                                    event.target.value,
+                                                )
+                                            }
+                                            placeholder="106.816666"
+                                            required
+                                            className="tabular-nums"
+                                        />
+                                        <InputError
+                                            message={
+                                                errorMap[
+                                                    'rules_json.geofence.longitude'
+                                                ]
+                                            }
+                                        />
+                                    </div>
+
+                                    <div className="space-y-2">
+                                        <Label htmlFor="geofence-radius">
+                                            Radius (Meter) *
+                                        </Label>
+                                        <Input
+                                            id="geofence-radius"
+                                            type="number"
+                                            min={10}
+                                            max={50000}
+                                            value={
+                                                policyForm.data
+                                                    .geofence_radius_meters
+                                            }
+                                            onChange={(event) =>
+                                                policyForm.setData(
+                                                    'geofence_radius_meters',
+                                                    event.target.value,
+                                                )
+                                            }
+                                            placeholder="150"
+                                            required
+                                            className="tabular-nums"
+                                        />
+                                        <InputError
+                                            message={
+                                                errorMap[
+                                                    'rules_json.geofence.radius_meters'
+                                                ]
+                                            }
+                                        />
+                                    </div>
+                                </div>
+                            )}
                         </div>
 
                         <div className="flex flex-wrap gap-6 pt-1">

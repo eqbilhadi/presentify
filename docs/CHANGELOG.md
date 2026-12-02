@@ -4,6 +4,45 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ---
 
+## [Unreleased] — Fase 2: Smart Integrity, Offline-First & Mode Kiosk
+
+### 2026-12-01
+
+#### Diubah — Audit & Penyempurnaan Ergonomi UI/UX Mobile & Desktop Halaman Check-In
+
+**Verifikasi:** `php artisan test tests/Feature/Attendance/CheckInTest.php` -> **4 passed (78 assertions)**; `npm run build` (`vp build`) -> **2395 modul (0 error)**; `npx tsc --noEmit` -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (105 file)**; verifikasi langsung Chrome DevTools (`1440x900` & `390x844`) -> **0 console error, 0 DevTools issue, 0 horizontal overflow, 0 px overlap kamera vs sticky CTA**.
+
+- **Halaman Presensi (`resources/js/pages/tenant/attendance/check-in.tsx`):** Menambahkan ringkasan status absen & geofence above-the-fold untuk mobile, mengubah pemilih metode menjadi segmented selector sejajar, mengunci tinggi area verifikasi untuk meredam layout shift antar metode (Desktop turun dari `553.94 px` ke `22 px`; Mobile `0 px`), menambahkan sticky bottom thumb bar (`48 px`) beserta pesan syarat inline sebelum submit, memperbesar tombol `Perbarui Lokasi` ke `44 px`, dan memperbaiki asosiasi aksesibilitas label `role="radiogroup"`.
+- **Komponen Kamera & Header (`resources/js/components/attendance/camera-capture.tsx`, `resources/js/components/app-sidebar-header.tsx`):** Menyesuaikan tinggi preview kamera (`h-[175px] sm:h-[205px]`) agar tombol `Aktifkan Kamera` di mobile dan tombol submit di desktop muat di atas fold tanpa overlap, serta memperbesar target sentuh `SidebarTrigger` di mobile menjadi `44x44 px`.
+
+#### Diubah — Input Lokasi Geofence GPS Kantor pada Kebijakan Presensi
+
+**Verifikasi:** `php artisan test tests/Feature/Attendance/PolicyManagementTest.php tests/Feature/Attendance/CheckInTest.php` -> **8 passed (129 assertions)**; `npm run build` (`vp build`) -> **2395 modul (0 error)**; `npx tsc --noEmit` -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (105 file)**; `vendor/bin/phpstan analyse` (level 7, `StorePolicyRequest.php`) -> **0 error**; `vendor/bin/pint --test` (`StorePolicyRequest.php`, `PolicyManagementTest.php`) -> **passed**.
+
+- **Form Kebijakan Presensi (`resources/js/pages/tenant/attendance/policies/index.tsx`):** Menambahkan bagian **Aktifkan Geofence GPS Kantor** pada dialog tambah/ubah kebijakan (input `Latitude Kantor`, `Longitude Kantor`, `Radius (Meter)` `tabular-nums`, tombol **Ambil Lokasi Saat Ini** berbasis Geolocation API, serta indikator `Geofence {radius} m` di tabel kebijakan).
+- **Validasi Backend & Pengujian (`app/Http/Requests/Tenant/Attendance/StorePolicyRequest.php`, `tests/Feature/Attendance/PolicyManagementTest.php`):** Mewajibkan `latitude`, `longitude`, dan `radius_meters` ketika `rules_json.geofence.enabled` aktif, serta menambahkan test validasi dan penyimpanan geofence.
+
+#### Ditambah — Langkah 7.2: Halaman Presensi Pegawai & WebRTC Camera Capture UI
+
+**Verifikasi:** `php artisan test` -> **163 passed (1775 assertions)**; `npm run build` (`vp build`) -> **2395 modul (0 error)**; `npx tsc --noEmit` -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (105 file)**; `vendor/bin/phpstan analyse` (level 7, `TenantMenuSeeder.php`) -> **0 error**; `vendor/bin/pint --test` (`TenantMenuSeeder.php`, `CheckInTest.php`) -> **passed**.
+
+- **Tipe TypeScript (`resources/js/types/attendance.ts`):** Menambahkan tipe `AttendanceCheckInMember`, `AttendanceActivePolicy`, `AttendanceEvaluationFlags`, `AttendanceRecordItem`, dan `LivenessMetaPayload`.
+- **Komponen Kamera WebRTC (`resources/js/components/attendance/camera-capture.tsx`):** Preview kamera `aspect-[4/3]` bebas CLS dengan manajemen lifecycle `MediaStream`, kompresi gambar client-side (WebP dengan fallback JPEG, maks dimensi 960px) beserta indikator ukuran berkas `tabular-nums`, penanganan izin/perangkat/konteks tidak aman dengan tombol coba ulang, serta slot ekstensi `livenessSlot` untuk Langkah 7.3.
+- **Halaman Presensi Pegawai (`resources/js/pages/tenant/attendance/check-in.tsx`):** Antarmuka Check-In/Check-Out menggunakan Wayfinder (`checkInRoute`, `checkOutRoute`) dan shadcn/ui: jam server real-time `tabular-nums`, ringkasan status presensi hari ini & aturan kebijakan aktif, pemilihan metode sesuai kebijakan (`gps_selfie` dengan Geolocation + WebRTC selfie, serta mode `wifi_ip` / `browser_remote` / `qr_kiosk` tanpa kamera), pemilihan shift pada pola `shift`, empty/loading/error states lengkap, dan tabel/kartu responsif riwayat 7 hari terakhir.
+- **Menu & Pengujian (`database/seeders/TenantMenuSeeder.php`, `tests/Feature/Attendance/CheckInTest.php`):** Menautkan menu `Catat Kehadiran` ke `route_name => 'tenant.attendance.check-in.index'` serta memverifikasi rendering komponen Inertia `tenant/attendance/check-in` dan rute menu pada feature test.
+
+#### Ditambah — Langkah 7.1: Migrasi Kolom Integritas `att_attendances` & Backend Check-In/Check-Out Core
+
+**Verifikasi:** `php artisan test` -> **163 passed (1763 assertions)**; `npm run build` (`vp build`) -> **2391 modul (0 error)**; `npx tsc --noEmit` -> **0 error**; `vendor/bin/phpstan analyse` (level 7, file Langkah 7.1) -> **0 error** (4 error pra-ada di modul Auth luar cakupan); `vendor/bin/pint --test` (file Langkah 7.1) -> **passed** (17 file pra-ada luar cakupan tidak disentuh).
+
+- **Migrasi & Model (`database/migrations/tenant/2026_12_01_000001_add_integrity_columns_to_att_attendances_table.php`, `app/Models/Attendance.php`):** Menambahkan kolom `client_uuid` (unique nullable), `check_in_photo_path`, `check_out_photo_path`, `device_fingerprint` (terindeks), `liveness_meta` (JSON), `integrity_flags` (JSON), `client_recorded_at`, dan `offline_payload_signature` pada `att_attendances` serta metode `auditLabel()` pada model `Attendance`.
+- **FormRequests (`app/Http/Requests/Tenant/Attendance/AttendanceCaptureRequest.php`, `CheckInRequest.php`, `CheckOutRequest.php`):** Validasi metode absen, koordinat GPS opsional (`latitude`, `longitude`, `accuracy_meters`), swafoto terkompresi (`photo` max 2MB), `device_fingerprint`, `client_uuid`, `client_recorded_at`, dan parsing/validasi `liveness_meta` (termasuk JSON string pada multipart `FormData`).
+- **OOP Service (`app/Services/Attendance/AttendanceCheckInService.php`):** Resolusi kebijakan aktif via `PolicyManagementService`, validasi metode/IP/geofence dan evaluasi ketepatan waktu + kuota toleransi bulanan via `PolicyEvaluatorService`, dukungan check-out shift lintas tengah malam, penyimpanan foto selfie terisolasi ke disk `local` tenant, pencegahan double check-in/out serta duplikasi `client_uuid`, dan pencatatan audit via `AuditTrailService`.
+- **Thin Controller & Routes (`app/Http/Controllers/Tenant/Attendance/CheckInController.php`, `routes/tenant/attendance.php`):** Endpoint `GET /attendance/check-in` (`tenant.attendance.check-in.index`, `permission:attendances.view`), `POST /attendance/check-in` (`tenant.attendance.check-in.store`, `permission:attendances.create`), dan `POST /attendance/check-out` (`tenant.attendance.check-out.store`, `permission:attendances.create`) mendukung respons Inertia maupun JSON.
+- **Pengujian (`tests/Feature/Attendance/CheckInTest.php`):** 4 test cases (66 assertions) memverifikasi kolom integritas di Tenant DB saja, isolasi domain & penegakan izin `attendances.*` (403/404), alur check-in & check-out `fixed`, `shift` lintas tengah malam, dan `flexi`, pencegahan double check-in/out & duplikasi `client_uuid`, penyimpanan foto selfie ke disk tenant `local`, serta pencatatan audit dengan redaksi `device_fingerprint`.
+
+---
+
 ## [Unreleased] — Fase 1: Core System, Dynamic Engine & Workflow
 
 ### 2026-12-01
@@ -13,7 +52,7 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 **Verifikasi:** `php artisan test tests/Feature/Attendance/CustomFieldSchemaTest.php tests/Feature/Workflow/ApprovalExecutionTest.php` -> **8 passed (148 assertions)**; `npm run build` (`vp build`) -> **2391 modul (0 error)**; `npm run types:check` (`tsc --noEmit`) -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (103 file)**; `pint --test` & `phpstan analyse` (level 7, file terkait) -> **0 error**.
 
 - **Skema & Validasi Backend (`app/Services/Attendance/CustomFieldBuilderService.php`, `app/Http/Requests/Tenant/Attendance/SaveCustomFieldsSchemaRequest.php`, `app/Services/Workflow/ApprovalExecutionService.php`):** Menambahkan properti `request_types` pada setiap field skema kustom (kosong = tampil di semua jenis pengajuan), menautkan cakupan bawaan pada 3 preset template (`medical_leave` -> `sick`, `official_travel` -> `official_travel`, `special_leave` -> `permit`/`leave`), memfilter aturan validasi `buildValidationRules()` serta `validateCustomFields()` berdasarkan `request_type` yang diajukan pegawai.
-- **Form Builder & Pengajuan Izin React (`resources/js/components/attendance/dynamic-form-renderer.tsx`, `resources/js/pages/tenant/attendance/policies/custom-fields.tsx`, `resources/js/pages/tenant/attendance/leave-requests/index.tsx`, `resources/js/types/attendance.ts`):** Menambahkan pemilihan jenis pengajuan per field di Form Builder + dropdown *Simulasi Jenis Pengajuan* di pratinjau langsung, serta memfilter field dinamis secara real-time saat pegawai mengganti `Jenis Pengajuan` (sekaligus memangkas kunci `custom_data` tersembunyi sebelum submit).
+- **Form Builder & Pengajuan Izin React (`resources/js/components/attendance/dynamic-form-renderer.tsx`, `resources/js/pages/tenant/attendance/policies/custom-fields.tsx`, `resources/js/pages/tenant/attendance/leave-requests/index.tsx`, `resources/js/types/attendance.ts`):** Menambahkan pemilihan jenis pengajuan per field di Form Builder + dropdown _Simulasi Jenis Pengajuan_ di pratinjau langsung, serta memfilter field dinamis secara real-time saat pegawai mengganti `Jenis Pengajuan` (sekaligus memangkas kunci `custom_data` tersembunyi sebelum submit).
 - **Pengujian (`tests/Feature/Attendance/CustomFieldSchemaTest.php`, `tests/Feature/Workflow/ApprovalExecutionTest.php`):** Menambahkan verifikasi penyimpanan & pembangkitan aturan validasi per `request_type` serta pengujian pengajuan izin sakit yang tidak memaksakan field wajib khusus `official_travel`.
 
 ### 2026-11-30

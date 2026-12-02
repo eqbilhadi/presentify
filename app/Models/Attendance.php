@@ -12,6 +12,7 @@ use Illuminate\Support\Carbon;
 
 /**
  * @property int $id
+ * @property string|null $client_uuid
  * @property int $member_id
  * @property int|null $unit_id
  * @property int|null $policy_id
@@ -22,13 +23,20 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $check_out_at
  * @property string|null $check_in_method
  * @property string|null $check_out_method
+ * @property string|null $check_in_photo_path
+ * @property string|null $check_out_photo_path
  * @property string $status present | late | early_leave | absent | leave | holiday
  * @property int $late_minutes
  * @property int $early_leave_minutes
  * @property int $worked_minutes
  * @property array<string, mixed>|null $geo_data
+ * @property string|null $device_fingerprint
+ * @property array<string, mixed>|null $liveness_meta
+ * @property array<string, mixed>|null $integrity_flags
  * @property float|null $fraud_score
  * @property bool $is_offline_sync
+ * @property Carbon|null $client_recorded_at
+ * @property string|null $offline_payload_signature
  * @property string|null $notes
  * @property-read Member $member
  * @property-read Unit|null $unit
@@ -63,6 +71,7 @@ class Attendance extends Model
     protected $table = 'att_attendances';
 
     protected $fillable = [
+        'client_uuid',
         'member_id',
         'unit_id',
         'policy_id',
@@ -73,13 +82,20 @@ class Attendance extends Model
         'check_out_at',
         'check_in_method',
         'check_out_method',
+        'check_in_photo_path',
+        'check_out_photo_path',
         'status',
         'late_minutes',
         'early_leave_minutes',
         'worked_minutes',
         'geo_data',
+        'device_fingerprint',
+        'liveness_meta',
+        'integrity_flags',
         'fraud_score',
         'is_offline_sync',
+        'client_recorded_at',
+        'offline_payload_signature',
         'notes',
     ];
 
@@ -96,9 +112,19 @@ class Attendance extends Model
             'early_leave_minutes' => 'integer',
             'worked_minutes' => 'integer',
             'geo_data' => 'array',
+            'liveness_meta' => 'array',
+            'integrity_flags' => 'array',
             'fraud_score' => 'float',
             'is_offline_sync' => 'boolean',
+            'client_recorded_at' => 'datetime',
         ];
+    }
+
+    public function auditLabel(): string
+    {
+        $date = $this->attendance_date->toDateString();
+
+        return "{$date} (Member #{$this->member_id})";
     }
 
     /** @return BelongsTo<Member, $this> */

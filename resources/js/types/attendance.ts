@@ -218,3 +218,72 @@ export type AttendanceReportUnitOption = {
     depth: number;
     path: string;
 };
+
+export type AttendanceCheckInMember = {
+    id: number;
+    name: string;
+    nip: string | null;
+    position: string | null;
+    unit: {
+        id: number;
+        name: string;
+        code: string | null;
+    } | null;
+};
+
+export type AttendanceActivePolicy = {
+    id: number;
+    name: string;
+    code: string | null;
+    work_pattern: AttendanceWorkPattern;
+    allowed_methods: AttendanceMethod[];
+    rules_json: AttendancePolicyRules;
+};
+
+export type AttendanceEvaluationFlags = {
+    status: string;
+    raw_late_minutes: number;
+    tolerated_late_minutes: number;
+    unexcused_late_minutes: number;
+    consumed_monthly_tolerance_minutes: number;
+    remaining_monthly_tolerance_minutes: number;
+    monthly_quota_exceeded: boolean;
+    matched_shift_code: string | null;
+    matched_shift_name: string | null;
+    scheduled_start_at: string | null;
+    scheduled_end_at: string | null;
+    required_daily_minutes: number | null;
+    target_duration_met: boolean | null;
+    overtime_minutes: number | null;
+};
+
+export type AttendanceRecordItem = {
+    id: number;
+    client_uuid: string | null;
+    attendance_date: string;
+    work_pattern: AttendanceWorkPattern;
+    shift_code: string | null;
+    check_in_at: string | null;
+    check_out_at: string | null;
+    check_in_method: AttendanceMethod | null;
+    check_out_method: AttendanceMethod | null;
+    has_check_in_photo: boolean;
+    has_check_out_photo: boolean;
+    status: AttendanceStatus;
+    late_minutes: number;
+    early_leave_minutes: number;
+    worked_minutes: number;
+    is_offline_sync: boolean;
+    integrity_flags: {
+        evaluation?: AttendanceEvaluationFlags;
+        anomalies?: unknown[];
+    } | null;
+    notes: string | null;
+};
+
+export type LivenessMetaPayload = {
+    passed: boolean;
+    confidence: number;
+    challenges: string[];
+    duration_ms: number;
+};
