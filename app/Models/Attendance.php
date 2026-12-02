@@ -8,6 +8,7 @@ use App\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
@@ -143,6 +144,12 @@ class Attendance extends Model
     public function policy(): BelongsTo
     {
         return $this->belongsTo(AttendancePolicy::class, 'policy_id');
+    }
+
+    /** @return HasMany<LocationAnomaly, $this> */
+    public function locationAnomalies(): HasMany
+    {
+        return $this->hasMany(LocationAnomaly::class, 'attendance_id');
     }
 
     /** @param Builder<Attendance> $query */

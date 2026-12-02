@@ -65,7 +65,7 @@ Fokus: Menyediakan endpoint dan UI presensi harian end-to-end dengan verifikasi 
 
 Fokus: Mencegah _fake GPS_, absen luar radius, dan titip absen melalui penguncian perangkat.
 
-- [ ] **Langkah 8.1: Geofence Radius, WiFi/IP Kantor & Impossible Travel Validator**
+- [x] **Langkah 8.1: Geofence Radius, WiFi/IP Kantor & Impossible Travel Validator**
     - Migrasi Tenant DB: `att_location_anomalies` (`member_id`, `attendance_id`, `anomaly_type` [`outside_geofence` | `invalid_ip` | `impossible_travel` | `mock_location`], `distance_meters`, `speed_kmh`, `meta_json`, `resolved_at`, `resolved_by_member_id`).
     - OOP Service: `App\Services\Attendance\LocationIntegrityService`:
         - Kalkulasi jarak Haversine terhadap daftar koordinat & radius kantor di `att_policies.rules_json`.

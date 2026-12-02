@@ -72,23 +72,54 @@ class PolicyEvaluatorService
             : [];
 
         $enabled = (bool) ($geofence['enabled'] ?? false);
-        $targetLat = is_numeric($geofence['latitude'] ?? null) ? (float) $geofence['latitude'] : null;
-        $targetLng = is_numeric($geofence['longitude'] ?? null) ? (float) $geofence['longitude'] : null;
-        $radiusMeters = is_numeric($geofence['radius_meters'] ?? null) ? (int) $geofence['radius_meters'] : null;
+        /** @var array<int, array{latitude: float, longitude: float, radius_meters: int}> $zones */
+        $zones = [];
+
+        $primaryLat = is_numeric($geofence['latitude'] ?? null) ? (float) $geofence['latitude'] : null;
+        $primaryLng = is_numeric($geofence['longitude'] ?? null) ? (float) $geofence['longitude'] : null;
+        $primaryRadius = is_numeric($geofence['radius_meters'] ?? null) ? (int) $geofence['radius_meters'] : null;
+
+        if ($primaryLat !== null && $primaryLng !== null && $primaryRadius !== null) {
+            $zones[] = [
+                'latitude' => $primaryLat,
+                'longitude' => $primaryLng,
+                'radius_meters' => $primaryRadius,
+            ];
+        }
+
+        if (is_array($policy->rules_json['geofences'] ?? null)) {
+            foreach ($policy->rules_json['geofences'] as $entry) {
+                if (! is_array($entry)) {
+                    continue;
+                }
+
+                $lat = is_numeric($entry['latitude'] ?? null) ? (float) $entry['latitude'] : null;
+                $lng = is_numeric($entry['longitude'] ?? null) ? (float) $entry['longitude'] : null;
+                $rad = is_numeric($entry['radius_meters'] ?? null) ? (int) $entry['radius_meters'] : ($primaryRadius ?? 150);
+
+                if ($lat !== null && $lng !== null && $rad > 0) {
+                    $zones[] = [
+                        'latitude' => $lat,
+                        'longitude' => $lng,
+                        'radius_meters' => $rad,
+                    ];
+                }
+            }
+        }
 
         if (! $enabled) {
             return [
                 'within' => true,
                 'distance_meters' => null,
-                'radius_meters' => $radiusMeters,
+                'radius_meters' => $zones[0]['radius_meters'] ?? $primaryRadius,
             ];
         }
 
-        if ($targetLat === null || $targetLng === null || $radiusMeters === null) {
+        if ($zones === []) {
             return [
                 'within' => false,
                 'distance_meters' => null,
-                'radius_meters' => $radiusMeters,
+                'radius_meters' => $primaryRadius,
             ];
         }
 
@@ -96,16 +127,49 @@ class PolicyEvaluatorService
             return [
                 'within' => false,
                 'distance_meters' => null,
-                'radius_meters' => $radiusMeters,
+                'radius_meters' => $zones[0]['radius_meters'],
             ];
         }
 
-        $distance = $this->haversineDistanceMeters($targetLat, $targetLng, $latitude, $longitude);
+        $bestMatch = null;
+        $nearestZone = null;
+
+        foreach ($zones as $zone) {
+            $distance = $this->haversineDistanceMeters(
+                $zone['latitude'],
+                $zone['longitude'],
+                $latitude,
+                $longitude,
+            );
+            $withinZone = $distance <= $zone['radius_meters'];
+
+            if ($withinZone && ($bestMatch === null || $distance < $bestMatch['distance'])) {
+                $bestMatch = [
+                    'distance' => $distance,
+                    'radius' => $zone['radius_meters'],
+                ];
+            }
+
+            if ($nearestZone === null || $distance < $nearestZone['distance']) {
+                $nearestZone = [
+                    'distance' => $distance,
+                    'radius' => $zone['radius_meters'],
+                ];
+            }
+        }
+
+        if ($bestMatch !== null) {
+            return [
+                'within' => true,
+                'distance_meters' => round($bestMatch['distance'], 2),
+                'radius_meters' => $bestMatch['radius'],
+            ];
+        }
 
         return [
-            'within' => $distance <= $radiusMeters,
-            'distance_meters' => round($distance, 2),
-            'radius_meters' => $radiusMeters,
+            'within' => false,
+            'distance_meters' => round((float) $nearestZone['distance'], 2),
+            'radius_meters' => (int) $nearestZone['radius'],
         ];
     }
 
@@ -760,7 +824,7 @@ class PolicyEvaluatorService
         return $reference->setTime($hour, $minute, 0);
     }
 
-    private function haversineDistanceMeters(
+    public function haversineDistanceMeters(
         float $latFrom,
         float $lngFrom,
         float $latTo,

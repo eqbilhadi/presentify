@@ -10,6 +10,7 @@ use App\Models\AttendancePolicy;
 use App\Models\AuditTrail;
 use App\Models\Delegation;
 use App\Models\LeaveRequest;
+use App\Models\LocationAnomaly;
 use App\Models\Member;
 use App\Models\Menu;
 use App\Models\Role;
@@ -41,6 +42,7 @@ class AuditTrailService
         Delegation::class => 'Delegasi Wewenang',
         AttendancePolicy::class => 'Kebijakan Presensi',
         Attendance::class => 'Kehadiran',
+        LocationAnomaly::class => 'Anomali Lokasi',
         Workflow::class => 'Alur Persetujuan',
         LeaveRequest::class => 'Pengajuan Izin & Cuti',
         Approval::class => 'Langkah Persetujuan',

@@ -35,6 +35,7 @@ class AttendanceCheckInService
     public function __construct(
         private readonly PolicyManagementService $policyManagementService,
         private readonly PolicyEvaluatorService $policyEvaluatorService,
+        private readonly LocationIntegrityService $locationIntegrityService,
         private readonly AuditTrailService $auditTrailService,
     ) {}
 
@@ -131,6 +132,7 @@ class AttendanceCheckInService
         ?UploadedFile $photo = null,
         ?string $ipAddress = null,
         ?CarbonInterface $at = null,
+        ?User $actorUser = null,
     ): Attendance {
         $this->ensureMemberIsActive($member);
 
@@ -147,6 +149,7 @@ class AttendanceCheckInService
         $latitude = is_numeric($payload['latitude'] ?? null) ? (float) $payload['latitude'] : null;
         $longitude = is_numeric($payload['longitude'] ?? null) ? (float) $payload['longitude'] : null;
         $accuracyMeters = is_numeric($payload['accuracy_meters'] ?? null) ? (float) $payload['accuracy_meters'] : null;
+        $isMockLocation = filter_var($payload['is_mock_location'] ?? false, FILTER_VALIDATE_BOOLEAN);
         /** @var array<string, mixed>|null $livenessMeta */
         $livenessMeta = is_array($payload['liveness_meta'] ?? null) ? $payload['liveness_meta'] : null;
         $clientRecordedAt = isset($payload['client_recorded_at']) && is_string($payload['client_recorded_at'])
@@ -179,13 +182,19 @@ class AttendanceCheckInService
         }
 
         $methodValidation = $this->validateCaptureRequirements(
+            member: $member,
             policy: $policy,
             method: $method,
+            at: $now,
             photo: $photo,
             ipAddress: $ipAddress,
             latitude: $latitude,
             longitude: $longitude,
             livenessMeta: $livenessMeta,
+            isMockLocation: $isMockLocation,
+            actorUser: $actorUser,
+            existingAttendance: $existingToday,
+            action: 'check_in',
         );
 
         $usedMonthlyTolerance = $this->getMonthlyUsedToleranceMinutes($member, $now);
@@ -228,6 +237,7 @@ class AttendanceCheckInService
                 $ipAddress,
                 $methodValidation,
                 $evaluation,
+                $actorUser,
             ): Attendance {
                 $status = $evaluation['status'] === 'late'
                     ? Attendance::STATUS_LATE
@@ -261,7 +271,7 @@ class AttendanceCheckInService
                     'liveness_meta' => $livenessMeta,
                     'integrity_flags' => [
                         'evaluation' => $this->extractEvaluationFlags($evaluation),
-                        'anomalies' => [],
+                        'anomalies' => $methodValidation['anomalies'],
                     ],
                     'is_offline_sync' => false,
                     'client_recorded_at' => $clientRecordedAt,
@@ -302,6 +312,15 @@ class AttendanceCheckInService
                     actorMember: $member,
                 );
 
+                if ($methodValidation['geofence_bypassed'] && is_array($methodValidation['bypass_meta'])) {
+                    $this->locationIntegrityService->recordAuditedBypass(
+                        attendance: $attendance,
+                        member: $member,
+                        bypassMeta: $methodValidation['bypass_meta'],
+                        actorUser: $actorUser,
+                    );
+                }
+
                 return $attendance->refresh();
             });
         } catch (Throwable $exception) {
@@ -322,6 +341,7 @@ class AttendanceCheckInService
         ?UploadedFile $photo = null,
         ?string $ipAddress = null,
         ?CarbonInterface $at = null,
+        ?User $actorUser = null,
     ): Attendance {
         $this->ensureMemberIsActive($member);
 
@@ -358,17 +378,24 @@ class AttendanceCheckInService
         $latitude = is_numeric($payload['latitude'] ?? null) ? (float) $payload['latitude'] : null;
         $longitude = is_numeric($payload['longitude'] ?? null) ? (float) $payload['longitude'] : null;
         $accuracyMeters = is_numeric($payload['accuracy_meters'] ?? null) ? (float) $payload['accuracy_meters'] : null;
+        $isMockLocation = filter_var($payload['is_mock_location'] ?? false, FILTER_VALIDATE_BOOLEAN);
         /** @var array<string, mixed>|null $livenessMeta */
         $livenessMeta = is_array($payload['liveness_meta'] ?? null) ? $payload['liveness_meta'] : null;
 
         $methodValidation = $this->validateCaptureRequirements(
+            member: $member,
             policy: $policy,
             method: $method,
+            at: $now,
             photo: $photo,
             ipAddress: $ipAddress,
             latitude: $latitude,
             longitude: $longitude,
             livenessMeta: $livenessMeta,
+            isMockLocation: $isMockLocation,
+            actorUser: $actorUser,
+            existingAttendance: $attendance,
+            action: 'check_out',
         );
 
         $priorMonthlyTolerance = $this->getMonthlyUsedToleranceMinutes($member, $checkInAt, $attendance->id);
@@ -417,6 +444,7 @@ class AttendanceCheckInService
                 $workedMinutes,
                 $earlyLeaveMinutes,
                 $nextStatus,
+                $actorUser,
             ): Attendance {
                 $before = [
                     'check_out_at' => $attendance->check_out_at?->toIso8601String(),
@@ -444,6 +472,14 @@ class AttendanceCheckInService
 
                 $integrityFlags = is_array($attendance->integrity_flags) ? $attendance->integrity_flags : [];
                 $integrityFlags['evaluation'] = $this->extractEvaluationFlags($evaluation);
+                /** @var array<int, string> $existingAnomalies */
+                $existingAnomalies = is_array($integrityFlags['anomalies'] ?? null)
+                    ? $integrityFlags['anomalies']
+                    : [];
+                $integrityFlags['anomalies'] = array_values(array_unique(array_merge(
+                    $existingAnomalies,
+                    $methodValidation['anomalies'],
+                )));
 
                 $updates = [
                     'check_out_at' => $now,
@@ -492,6 +528,15 @@ class AttendanceCheckInService
                     ],
                     actorMember: $member,
                 );
+
+                if ($methodValidation['geofence_bypassed'] && is_array($methodValidation['bypass_meta'])) {
+                    $this->locationIntegrityService->recordAuditedBypass(
+                        attendance: $updated,
+                        member: $member,
+                        bypassMeta: $methodValidation['bypass_meta'],
+                        actorUser: $actorUser,
+                    );
+                }
 
                 return $updated;
             });
@@ -555,30 +600,41 @@ class AttendanceCheckInService
 
     /**
      * @param  array<string, mixed>|null  $livenessMeta
-     * @return array{valid: bool, reasons: array<int, string>, distance_meters: float|null}
+     * @return array{
+     *     distance_meters: float|null,
+     *     geofence_bypassed: bool,
+     *     anomalies: array<int, string>,
+     *     bypass_meta: array<string, mixed>|null,
+     * }
      */
     private function validateCaptureRequirements(
+        Member $member,
         AttendancePolicy $policy,
         string $method,
+        CarbonInterface $at,
         ?UploadedFile $photo,
         ?string $ipAddress,
         ?float $latitude,
         ?float $longitude,
         ?array $livenessMeta = null,
+        bool $isMockLocation = false,
+        ?User $actorUser = null,
+        ?Attendance $existingAttendance = null,
+        string $action = 'check_in',
     ): array {
-        $validation = $this->policyEvaluatorService->validateMethodAndLocation(
+        $validation = $this->locationIntegrityService->validateAndEnforce(
+            member: $member,
             policy: $policy,
             method: $method,
-            ip: $ipAddress,
+            at: $at,
+            ipAddress: $ipAddress,
             latitude: $latitude,
             longitude: $longitude,
+            isMockLocation: $isMockLocation,
+            actorUser: $actorUser,
+            existingAttendance: $existingAttendance,
+            action: $action,
         );
-
-        if (! $validation['valid']) {
-            throw ValidationException::withMessages([
-                'method' => $validation['reasons'][0] ?? 'Metode atau lokasi presensi tidak memenuhi kebijakan.',
-            ]);
-        }
 
         if ($method === AttendancePolicy::METHOD_GPS_SELFIE) {
             if (! $photo instanceof UploadedFile) {

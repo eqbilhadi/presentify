@@ -37,6 +37,7 @@ abstract class AttendanceCaptureRequest extends FormRequest
             'latitude' => ['nullable', 'numeric', 'between:-90,90', 'required_with:longitude'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180', 'required_with:latitude'],
             'accuracy_meters' => ['nullable', 'numeric', 'min:0', 'max:10000'],
+            'is_mock_location' => ['sometimes', 'boolean'],
             'photo' => ['nullable', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
             'device_fingerprint' => ['nullable', 'string', 'max:128'],
             'client_recorded_at' => ['nullable', 'date'],

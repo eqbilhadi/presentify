@@ -8,6 +8,15 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ### 2026-12-02
 
+#### Ditambah — Langkah 8.1: Geofence Radius, WiFi/IP Kantor, Mock GPS & Impossible Travel Validator
+
+**Verifikasi:** `php artisan test` -> **171 passed (1872 assertions)**; `npm run build` (`vp build`) -> **2399 modul (0 error)**; `npx tsc --noEmit` -> **0 error**; `./vendor/bin/phpstan analyse` & `./vendor/bin/pint` (berkas Langkah 8.1) -> **0 error**; `docker exec presentify-app php artisan tenants:migrate --force` -> migrasi `2026_12_02_000001_create_att_location_anomalies_table` sukses pada tenant Docker.
+
+- **Migrasi & Model Anomali Lokasi (`database/migrations/tenant/2026_12_02_000001_create_att_location_anomalies_table.php`, `app/Models/LocationAnomaly.php`, `app/Models/Attendance.php`):** Menambahkan tabel Tenant DB `att_location_anomalies` (`outside_geofence`, `invalid_ip`, `impossible_travel`, `mock_location`, `distance_meters`, `speed_kmh`, `meta_json`, `resolved_at`, `resolved_by_member_id`) beserta relasi `locationAnomalies()` pada model `Attendance`.
+- **OOP Service `LocationIntegrityService` (`app/Services/Attendance/LocationIntegrityService.php`, `PolicyEvaluatorService.php`):** Memusatkan validasi metode presensi, blokir IP/CIDR kantor untuk `wifi_ip`, deteksi `is_mock_location`, deteksi _impossible travel_ terhadap koordinat presensi sebelumnya (kecepatan > 900 km/jam pada perpindahan >= 2.000 m), dukungan multi-zona `rules_json.geofences` di `evaluateGeofence()`, serta pengecualian teraudit bagi pemilik standalone permission `attendance.bypass_geofence` yang mencatat `LocationAnomaly` teresolusi dan entri `AuditTrailService`.
+- **Integrasi Alur Presensi (`app/Services/Attendance/AttendanceCheckInService.php`, `CheckInController.php`, `AttendanceCaptureRequest.php`):** Menghubungkan `LocationIntegrityService` pada `checkIn` dan `checkOut`, menambahkan field opsional `is_mock_location`, serta menyimpan flag `geofence_bypass` ke `integrity_flags['anomalies']`.
+- **Unit & Feature Tests (`tests/Unit/Attendance/LocationIntegrityServiceTest.php`, `tests/Feature/Attendance/LocationIntegrityTest.php`):** Menambahkan pengujian jarak Haversine single/multi-zona, penolakan & logging anomali geofence/IP/mock GPS, deteksi _impossible travel_ vs GPS jitter, serta bypass geofence teraudit.
+
 #### Diperbaiki & Ditambah — Timezone Default `Asia/Jakarta` & Opsi Zona Waktu per Kebijakan Presensi
 
 **Verifikasi:** `php artisan test` -> **167 passed (1828 assertions)**; `npm run build` (`vp build`) -> **2399 modul (0 error)**; `npx tsc --noEmit` -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (109 file)**; `./vendor/bin/phpstan analyse` & `./vendor/bin/pint` -> **0 error**; verifikasi runtime container `presentify-app` -> `APP_TZ=Asia/Jakarta`, `PHP_TZ=Asia/Jakarta`.
