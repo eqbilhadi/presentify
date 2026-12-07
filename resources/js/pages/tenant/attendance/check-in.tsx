@@ -1,4 +1,4 @@
-import { Head, useForm } from '@inertiajs/react';
+import { Head, router, useForm } from '@inertiajs/react';
 import {
     AlertCircle,
     Camera,
@@ -11,9 +11,15 @@ import {
     RefreshCw,
     ShieldCheck,
     Wifi,
+    WifiOff,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import { CameraCapture } from '@/components/attendance/camera-capture';
+import {
+    OfflineSyncBanner,
+    OfflineSyncStatusPill,
+} from '@/components/attendance/offline-sync-banner';
 import InputError from '@/components/input-error';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -29,12 +35,22 @@ import {
 } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import { Spinner } from '@/components/ui/spinner';
+import {
+    type OfflineSyncSummary,
+    useOfflineSync,
+} from '@/hooks/use-offline-sync';
 import { usePermission } from '@/hooks/use-permission';
 import { useTerminology } from '@/hooks/use-terminology';
 import {
     getDeviceFingerprint,
     type DeviceFingerprintInfo,
 } from '@/lib/device-fingerprint';
+import {
+    enqueueOfflineAttendance,
+    getCachedSigningToken,
+    refreshSigningToken,
+} from '@/lib/offline-queue';
+import { offlineToken as offlineTokenRoute } from '@/routes/tenant/attendance';
 import checkInRoute from '@/routes/tenant/attendance/check-in';
 import checkOutRoute from '@/routes/tenant/attendance/check-out';
 import type {
@@ -367,11 +383,48 @@ export default function AttendanceCheckInPage({
     const [deviceInfo, setDeviceInfo] = useState<DeviceFingerprintInfo | null>(
         null,
     );
+    const [queueingOffline, setQueueingOffline] = useState<boolean>(false);
+    const [offlineNotice, setOfflineNotice] = useState<{
+        type: 'queued' | 'error';
+        title: string;
+        description: string;
+    } | null>(null);
+
+    const offlineScopeKey = currentMember
+        ? `${typeof window !== 'undefined' ? window.location.hostname : 'tenant'}:${currentMember.id}`
+        : null;
+
+    const handleSyncedOfflineBatch = useCallback(
+        (summary: OfflineSyncSummary) => {
+            const totalCleared = summary.synced + summary.duplicate;
+            if (totalCleared > 0) {
+                toast.success(
+                    summary.rejected > 0
+                        ? `${totalCleared} presensi offline disinkronkan, ${summary.rejected} ditolak.`
+                        : `${totalCleared} presensi offline berhasil disinkronkan.`,
+                );
+                setOfflineNotice(null);
+                router.reload({
+                    only: ['todayAttendance', 'recentHistory', 'serverTime'],
+                    onError: () => {},
+                });
+            }
+        },
+        [],
+    );
+
+    const offlineSync = useOfflineSync({
+        scopeKey: offlineScopeKey,
+        enabled: canCreate && Boolean(currentMember),
+        onSynced: handleSyncedOfflineBatch,
+    });
+    const isOnline = offlineSync.isOnline;
+    const { refreshQueue: refreshOfflineQueue, reportConnectionLost } =
+        offlineSync;
 
     useEffect(() => {
         let active = true;
 
-        console.log(getDeviceFingerprint());
         void getDeviceFingerprint().then((info) => {
             if (active) {
                 setDeviceInfo(info);
@@ -382,6 +435,19 @@ export default function AttendanceCheckInPage({
             active = false;
         };
     }, []);
+
+    useEffect(() => {
+        if (!offlineScopeKey || !canCreate || !isOnline) {
+            return;
+        }
+
+        void refreshSigningToken(
+            offlineTokenRoute.url(),
+            offlineScopeKey,
+        ).catch(() => {
+            // Progressive enhancement: ignore IndexedDB unavailability here.
+        });
+    }, [canCreate, isOnline, offlineScopeKey]);
 
     const requestLocation = useCallback(() => {
         if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
@@ -479,14 +545,137 @@ export default function AttendanceCheckInPage({
         }
     };
 
+    const queueOfflineSubmission = useCallback(
+        async (params: {
+            reason: 'offline' | 'network_error';
+            recordedAtIso: string;
+            resolvedDevice: DeviceFingerprintInfo;
+            shiftCode?: string;
+            notes?: string;
+        }) => {
+            if (!offlineScopeKey || !currentMember) {
+                return;
+            }
+
+            setQueueingOffline(true);
+
+            try {
+                let token = await getCachedSigningToken(offlineScopeKey);
+                if (!token && navigator.onLine) {
+                    token = await refreshSigningToken(
+                        offlineTokenRoute.url(),
+                        offlineScopeKey,
+                    );
+                }
+
+                if (!token) {
+                    setOfflineNotice({
+                        type: 'error',
+                        title: 'Kunci Offline Belum Tersedia',
+                        description:
+                            'Perangkat belum menyimpan token penandatanganan offline. Hubungkan ke internet sejenak dalam kondisi login agar presensi offline dapat dienkripsi dan diverifikasi.',
+                    });
+                    return;
+                }
+
+                const action = isCheckOutMode ? 'check_out' : 'check_in';
+                const queued = await enqueueOfflineAttendance({
+                    scope_key: offlineScopeKey,
+                    member_id: currentMember.id,
+                    token,
+                    action,
+                    method: form.data.method,
+                    shift_code: params.shiftCode,
+                    client_recorded_at: params.recordedAtIso,
+                    latitude: form.data.latitude,
+                    longitude: form.data.longitude,
+                    accuracy_meters: form.data.accuracy_meters,
+                    device_fingerprint: params.resolvedDevice.fingerprint,
+                    device_label: params.resolvedDevice.label,
+                    liveness_meta: form.data.liveness_meta,
+                    photo_file: form.data.photo,
+                    notes: params.notes,
+                });
+
+                const updatedQueue = await refreshOfflineQueue();
+                if (params.reason === 'network_error') {
+                    reportConnectionLost();
+                }
+
+                form.setData((prev) => ({
+                    ...prev,
+                    photo: null,
+                    liveness_meta: null,
+                    notes: '',
+                }));
+
+                const triggerText =
+                    params.reason === 'offline'
+                        ? 'Perangkat sedang offline.'
+                        : 'Koneksi ke server terputus saat mengirim.';
+
+                setOfflineNotice({
+                    type: 'queued',
+                    title:
+                        action === 'check_out'
+                            ? 'Check-Out Disimpan ke Antrean Offline Terenkripsi'
+                            : 'Check-In Disimpan ke Antrean Offline Terenkripsi',
+                    description: `${triggerText} Presensi pukul ${formatTimeOnly(params.recordedAtIso, policyTimezone)} ditandatangani HMAC-SHA256 & dienkripsi AES-GCM di perangkat (ID: ${queued.client_uuid.slice(0, 8)}). Total antrean lokal: ${updatedQueue.length}.`,
+                });
+            } catch (error) {
+                setOfflineNotice({
+                    type: 'error',
+                    title: 'Gagal Menyimpan Antrean Offline',
+                    description:
+                        error instanceof Error
+                            ? error.message
+                            : 'Terjadi kesalahan saat menyimpan presensi ke IndexedDB terenkripsi.',
+                });
+            } finally {
+                setQueueingOffline(false);
+            }
+        },
+        [
+            currentMember,
+            form,
+            isCheckOutMode,
+            offlineScopeKey,
+            policyTimezone,
+            refreshOfflineQueue,
+            reportConnectionLost,
+        ],
+    );
+
     const handleSubmit = async (event: React.FormEvent) => {
         event.preventDefault();
+        setOfflineNotice(null);
 
         const targetUrl = isCheckOutMode
             ? checkOutRoute.store.url()
             : checkInRoute.store.url();
 
         const resolvedDevice = deviceInfo ?? (await getDeviceFingerprint());
+        const recordedAtIso = new Date().toISOString();
+        const shiftCode =
+            !isCheckOutMode &&
+            activePolicy?.work_pattern === 'shift' &&
+            form.data.shift_code !== '' &&
+            form.data.shift_code !== '__auto__'
+                ? form.data.shift_code
+                : undefined;
+        const notes =
+            form.data.notes.trim() !== '' ? form.data.notes.trim() : undefined;
+
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            await queueOfflineSubmission({
+                reason: 'offline',
+                recordedAtIso,
+                resolvedDevice,
+                shiftCode,
+                notes,
+            });
+            return;
+        }
 
         form.transform((data) => ({
             method: data.method,
@@ -506,8 +695,8 @@ export default function AttendanceCheckInPage({
             liveness_meta: data.liveness_meta
                 ? JSON.stringify(data.liveness_meta)
                 : undefined,
-            client_recorded_at: new Date().toISOString(),
-            notes: data.notes.trim() !== '' ? data.notes.trim() : undefined,
+            client_recorded_at: recordedAtIso,
+            notes,
         }));
 
         form.post(targetUrl, {
@@ -519,6 +708,16 @@ export default function AttendanceCheckInPage({
                     liveness_meta: null,
                     notes: '',
                 }));
+            },
+            onNetworkError: () => {
+                void queueOfflineSubmission({
+                    reason: 'network_error',
+                    recordedAtIso,
+                    resolvedDevice,
+                    shiftCode,
+                    notes,
+                });
+                return false;
             },
         });
     };
@@ -540,6 +739,7 @@ export default function AttendanceCheckInPage({
         !currentMember ||
         !activePolicy ||
         form.processing ||
+        queueingOffline ||
         (requiresSelfie && (!form.data.photo || !livenessPassed));
 
     const todayStatusBadge = todayAttendance
@@ -620,11 +820,36 @@ export default function AttendanceCheckInPage({
                         </p>
                     </div>
 
-                    <ServerClock
-                        serverTime={serverTime}
-                        timeZone={policyTimezone}
-                    />
+                    <div className="flex shrink-0 items-center gap-2">
+                        <OfflineSyncStatusPill
+                            isOnline={offlineSync.isOnline}
+                            pendingCount={offlineSync.pendingCount}
+                            failedCount={offlineSync.failedCount}
+                            isSyncing={offlineSync.isSyncing}
+                        />
+                        <ServerClock
+                            serverTime={serverTime}
+                            timeZone={policyTimezone}
+                        />
+                    </div>
                 </header>
+
+                <OfflineSyncBanner
+                    isOnline={offlineSync.isOnline}
+                    pendingItems={offlineSync.pendingItems}
+                    failedItems={offlineSync.failedItems}
+                    isSyncing={offlineSync.isSyncing}
+                    retryAttempt={offlineSync.retryAttempt}
+                    maxAutoRetryAttempts={offlineSync.maxAutoRetryAttempts}
+                    nextRetryInSeconds={offlineSync.nextRetryInSeconds}
+                    batchError={offlineSync.batchError}
+                    lastSyncSummary={offlineSync.lastSyncSummary}
+                    timeZone={policyTimezone}
+                    onSyncNow={offlineSync.syncNow}
+                    onRetryItem={offlineSync.retryItem}
+                    onRemoveItem={offlineSync.removeItem}
+                    onDismissSummary={offlineSync.clearLastSyncSummary}
+                />
 
                 {/* Mobile above-the-fold status and geofence summary strip */}
                 <div className="rounded-lg border border-border bg-card p-3 lg:hidden">
@@ -807,6 +1032,39 @@ export default function AttendanceCheckInPage({
                                                 : 'Belum Check-In'}
                                         </Badge>
                                     </div>
+
+                                    {offlineNotice && (
+                                        <Alert
+                                            variant={
+                                                offlineNotice.type === 'error'
+                                                    ? 'destructive'
+                                                    : 'default'
+                                            }
+                                            className={
+                                                offlineNotice.type === 'queued'
+                                                    ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200'
+                                                    : undefined
+                                            }
+                                        >
+                                            {offlineNotice.type === 'queued' ? (
+                                                <CheckCircle2
+                                                    className="size-4"
+                                                    aria-hidden="true"
+                                                />
+                                            ) : (
+                                                <WifiOff
+                                                    className="size-4"
+                                                    aria-hidden="true"
+                                                />
+                                            )}
+                                            <AlertTitle>
+                                                {offlineNotice.title}
+                                            </AlertTitle>
+                                            <AlertDescription className="tabular-nums">
+                                                {offlineNotice.description}
+                                            </AlertDescription>
+                                        </Alert>
+                                    )}
 
                                     {topLevelError && (
                                         <Alert variant="destructive">
@@ -1182,12 +1440,15 @@ export default function AttendanceCheckInPage({
                                             disabled={isSubmitDisabled}
                                             className="min-h-12 w-full sm:min-h-11 md:w-auto"
                                         >
-                                            {form.processing && (
+                                            {(form.processing ||
+                                                queueingOffline) && (
                                                 <Spinner className="mr-2 size-4" />
                                             )}
-                                            {isCheckOutMode
-                                                ? 'Catat Kepulangan'
-                                                : 'Catat Kehadiran Masuk'}
+                                            {!isOnline
+                                                ? 'Simpan ke Antrean Offline'
+                                                : isCheckOutMode
+                                                  ? 'Catat Kepulangan'
+                                                  : 'Catat Kehadiran Masuk'}
                                         </Button>
                                     </div>
                                 </form>

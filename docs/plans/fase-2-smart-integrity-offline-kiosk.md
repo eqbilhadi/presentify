@@ -100,12 +100,12 @@ Fokus: Memastikan pegawai di area minim sinyal tetap bisa melakukan presensi sec
     - FormRequest: `OfflineSyncBatchRequest` & Thin Controller `OfflineSyncController` di `routes/tenant/attendance.php`.
     - Feature test: verifikasi HMAC valid, penolakan payload yang dimodifikasi jam/koordinatnya, idempotency duplikat `client_uuid`, dan batas umur payload offline.
 
-- [ ] **Langkah 9.2: PWA Manifest, Service Worker & IndexedDB Encrypted Queue**
+- [x] **Langkah 9.2: PWA Manifest, Service Worker & IndexedDB Encrypted Queue**
     - Tambahkan `public/manifest.webmanifest`, ikon PWA, serta pendaftaran Service Worker di `resources/js/` untuk caching aset statis dan halaman presensi.
     - Modul penyimpanan lokal (`resources/js/lib/offline-queue.ts`): penyimpanan antrean presensi (koordinat, timestamp, foto terkompresi, HMAC signature) ke IndexedDB terenkripsi menggunakan Web Crypto API (`AES-GCM`).
     - Integrasi pada `check-in.tsx`: ketika `navigator.onLine === false` atau request gagal karena jaringan terputus, presensi otomatis ditandatangani dan masuk ke antrean offline lokal dengan konfirmasi visual yang jelas.
 
-- [ ] **Langkah 9.3: Auto-Sync Manager & UI Status Antrean Offline**
+- [x] **Langkah 9.3: Auto-Sync Manager & UI Status Antrean Offline**
     - Hook React `resources/js/hooks/use-offline-sync.ts`: mendengarkan event `online`, menjalankan batch sync otomatis ke `/attendance/offline-sync`, menangani retry _exponential backoff_, dan menghapus item yang sudah terkonfirmasi server.
     - Komponen indikator di header/halaman presensi (`resources/js/components/attendance/offline-sync-banner.tsx`): menampilkan status Online/Offline, jumlah antrean tertunda (`tabular-nums`), tombol **Sinkronkan Sekarang**, serta detail error jika ada item yang ditolak server.
 
