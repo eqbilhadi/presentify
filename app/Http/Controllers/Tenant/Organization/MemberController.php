@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Tenant\Organization;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Tenant\Organization\ResetMemberDeviceRequest;
 use App\Http\Requests\Tenant\Organization\StoreMemberRequest;
 use App\Http\Requests\Tenant\Organization\UpdateMemberUnitRequest;
 use App\Models\Member;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\Organization\DeviceBindingService;
 use App\Services\Organization\MemberManagementService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -20,6 +22,7 @@ class MemberController extends Controller
 {
     public function __construct(
         private readonly MemberManagementService $memberManagementService,
+        private readonly DeviceBindingService $deviceBindingService,
     ) {}
 
     public function index(Request $request): Response
@@ -95,6 +98,26 @@ class MemberController extends Controller
         Inertia::flash('toast', [
             'type' => 'success',
             'message' => "Penempatan unit kerja untuk \"{$updated->name}\" berhasil diperbarui.",
+        ]);
+
+        return to_route('tenant.organization.members.index');
+    }
+
+    public function resetDevice(ResetMemberDeviceRequest $request, Member $member): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        $reason = (string) $request->validated('reason');
+
+        $this->deviceBindingService->resetDevice(
+            member: $member,
+            actorUser: $actor,
+            reason: $reason,
+        );
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => "Ikatan perangkat untuk \"{$member->name}\" berhasil direset.",
         ]);
 
         return to_route('tenant.organization.members.index');

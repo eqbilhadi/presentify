@@ -8,6 +8,19 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ### 2026-12-02
 
+#### Ditambah — Langkah 8.3: Admin Reset Device & Attendance Override UI (Selesai Milestone 8)
+
+**Verifikasi:** `php artisan test` -> **174 passed (1951 assertions)**; `npm run build` (`vp build`) -> **2402 modul (0 error)**; `npx tsc --noEmit` -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (110 file)**; `./vendor/bin/phpstan analyse` & `./vendor/bin/pint` (berkas Langkah 8.3) -> **0 error**.
+
+- **FormRequest & Validasi (`app/Http/Requests/Tenant/Organization/ResetMemberDeviceRequest.php`, `app/Http/Requests/Tenant/Attendance/OverrideAttendanceRequest.php`):** Menambahkan validasi alasan wajib (`reason`) untuk reset perangkat dan koreksi presensi (`status`, `check_in_time`, `check_out_time`, `clear_check_in`/`clear_check_out`, `notes`).
+- **OOP Service Reset Device & Override (`app/Services/Organization/DeviceBindingService.php`, `app/Services/Attendance/AttendanceOverrideService.php`, `MemberManagementService.php`, `AttendanceReportService.php`):**
+  - `DeviceBindingService::resetDevice()` mencabut record aktif di `org_member_devices` (`revoked_at`, `revoked_by_member_id`, `revoke_reason`), mengosongkan `org_members.device_fingerprint`, dan mencatat audit `device_reset` di `log_audit_trails`.
+  - `AttendanceOverrideService::override()` mendukung koreksi record eksisting maupun pencatatan manual tanggal baru, menghitung ulang `worked_minutes`/`late_minutes`/`early_leave_minutes` via `PolicyEvaluatorService`, menandai `integrity_flags['override']`, dan mencatat log `before`/`after` ke `AuditTrailService`.
+  - `AttendanceReportService::formatRecord()` kini memformat jam masuk/pulang sesuai timezone kebijakan aktif serta mengekspos `is_overridden` dan `override_reason`.
+- **Thin Controller & Routes (`app/Http/Controllers/Tenant/Organization/MemberController.php`, `app/Http/Controllers/Tenant/Attendance/AttendanceOverrideController.php`, `routes/tenant/organization.php`, `routes/tenant/attendance.php`):** Menambahkan endpoint `POST /organization/members/{member}/reset-device` (`permission:device.reset`) dan `POST /attendance/override` (`permission:attendance.override`).
+- **Antarmuka React Admin (`resources/js/pages/tenant/organization/members/index.tsx`, `resources/js/pages/tenant/attendance/reports/index.tsx`, `resources/js/types/organization.ts`, `resources/js/types/attendance.ts`):** Menambahkan tombol serta dialog **Reset Ikatan Perangkat** pada daftar/kartu pegawai dan tombol serta dialog **Koreksi Presensi (Override)** (per baris maupun input manual baru) pada halaman laporan kehadiran.
+- **Feature Tests (`tests/Feature/Attendance/AdminResetAndOverrideTest.php`):** Menguji isolasi domain & proteksi permission `device.reset` serta `attendance.override`, pencabutan ikatan perangkat + binding ulang perangkat baru, koreksi metrik presensi, serta verifikasi jejak audit `before`/`after` di `log_audit_trails`.
+
 #### Ditambah — Langkah 8.2: Device Fingerprinting & Device Binding (1 Akun = 1 Perangkat)
 
 **Verifikasi:** `php artisan test` -> **172 passed (1896 assertions)**; `npm run build` (`vp build`) -> **2400 modul (0 error)**; `npx tsc --noEmit` -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (110 file)**; `./vendor/bin/phpstan analyse` & `./vendor/bin/pint` (berkas Langkah 8.2) -> **0 error**; `docker exec presentify-app php artisan tenants:migrate --force` -> migrasi `2026_12_02_000002_create_org_member_devices_table` selesai pada seluruh tenant Docker.

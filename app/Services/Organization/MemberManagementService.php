@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Organization;
 
 use App\Models\Member;
+use App\Models\MemberDevice;
 use App\Models\Role;
 use App\Models\Tenant;
 use App\Models\TenantUser;
@@ -58,7 +59,10 @@ class MemberManagementService
         bool $includeSubunits = true,
     ): array {
         $allMembers = Member::query()
-            ->with('unit:id,name,code,depth,path')
+            ->with([
+                'unit:id,name,code,depth,path',
+                'activeDevice:id,member_id,device_label,bound_at,last_seen_at',
+            ])
             ->orderBy('name')
             ->get();
 
@@ -145,6 +149,11 @@ class MemberManagementService
                     'path' => $member->unit->path,
                 ] : null,
                 'device_fingerprint' => $member->device_fingerprint,
+                'active_device' => $member->activeDevice instanceof MemberDevice ? [
+                    'device_label' => $member->activeDevice->device_label,
+                    'bound_at' => $member->activeDevice->bound_at->toIso8601String(),
+                    'last_seen_at' => $member->activeDevice->last_seen_at?->toIso8601String(),
+                ] : null,
                 'status' => $member->status,
                 'is_active' => $member->is_active,
                 'roles' => $roles,

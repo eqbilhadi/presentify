@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Tenant\Attendance\AttendanceOverrideController;
 use App\Http\Controllers\Tenant\Attendance\AttendanceReportController;
 use App\Http\Controllers\Tenant\Attendance\CheckInController;
 use App\Http\Controllers\Tenant\Attendance\CustomFieldSchemaController;
@@ -22,6 +23,9 @@ Route::middleware(['auth', 'verified'])
         Route::post('/check-out', [CheckInController::class, 'checkOut'])
             ->middleware('permission:attendances.create')
             ->name('check-out.store');
+        Route::post('/override', AttendanceOverrideController::class)
+            ->middleware('permission:attendance.override')
+            ->name('override');
     });
 
 Route::middleware(['auth', 'verified'])

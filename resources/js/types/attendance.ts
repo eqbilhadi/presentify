@@ -167,6 +167,8 @@ export type AttendanceReportRecord = {
     worked_minutes: number;
     fraud_score: number | null;
     is_offline_sync: boolean;
+    is_overridden?: boolean;
+    override_reason?: string | null;
     notes: string | null;
 };
 

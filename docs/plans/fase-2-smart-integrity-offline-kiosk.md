@@ -80,7 +80,7 @@ Fokus: Mencegah _fake GPS_, absen luar radius, dan titip absen melalui penguncia
     - OOP Service: `App\Services\Organization\DeviceBindingService` (binding otomatis pada presensi pertama ke `org_members.device_fingerprint` & `org_member_devices`, validasi kecocokan pada presensi berikutnya, serta penolakan 422/403 informatif jika perangkat berbeda).
     - Feature test: auto-bind perangkat pertama, akses sukses dari perangkat sama, dan penolakan dari perangkat berbeda.
 
-- [ ] **Langkah 8.3: Admin Reset Device & Attendance Override UI**
+- [x] **Langkah 8.3: Admin Reset Device & Attendance Override UI**
     - FormRequest: `ResetMemberDeviceRequest` & `OverrideAttendanceRequest`.
     - OOP Service: perluasan `DeviceBindingService::resetDevice()` (mencabut record aktif di `org_member_devices`, mengosongkan `org_members.device_fingerprint`, mencatat ke `AuditTrailService`) dan `AttendanceOverrideService` (koreksi manual jam masuk/pulang/status oleh admin dengan alasan wajib + audit log _before/after_).
     - Thin Controller & Routes: endpoint `POST /organization/members/{member}/reset-device` (`permission:device.reset`) dan `POST /attendance/override` (`permission:attendance.override`).

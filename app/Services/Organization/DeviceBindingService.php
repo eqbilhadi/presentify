@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\Audit\AuditTrailService;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class DeviceBindingService
@@ -152,6 +153,93 @@ class DeviceBindingService
             ->active()
             ->latest('id')
             ->first();
+    }
+
+    /**
+     * Revokes all active device bindings for the member, clears org_members.device_fingerprint,
+     * and records an immutable audit trail entry.
+     *
+     * @throws ValidationException
+     */
+    public function resetDevice(
+        Member $member,
+        ?User $actorUser = null,
+        ?Member $actorMember = null,
+        ?string $reason = null,
+    ): int {
+        $activeDevices = MemberDevice::query()
+            ->where('member_id', $member->id)
+            ->active()
+            ->get();
+
+        $hasLegacyFingerprint = is_string($member->device_fingerprint) && trim($member->device_fingerprint) !== '';
+
+        if ($activeDevices->isEmpty() && ! $hasLegacyFingerprint) {
+            throw ValidationException::withMessages([
+                'device' => "Pegawai \"{$member->name}\" belum memiliki perangkat terikat untuk direset.",
+            ]);
+        }
+
+        $cleanReason = $this->normalizeBoundedString($reason, 255) ?? 'Reset perangkat oleh admin instansi.';
+        $resolvedActorMember = $actorMember;
+
+        if (! $resolvedActorMember instanceof Member && $actorUser instanceof User) {
+            $resolvedActorMember = Member::findActiveForUser($actorUser);
+        }
+
+        $now = CarbonImmutable::now();
+
+        return DB::transaction(function () use (
+            $member,
+            $activeDevices,
+            $cleanReason,
+            $actorUser,
+            $resolvedActorMember,
+            $now,
+        ): int {
+            $before = [
+                'device_fingerprint' => $member->device_fingerprint,
+                'active_device_count' => $activeDevices->count(),
+                'device_labels' => $activeDevices->pluck('device_label')->filter()->values()->all(),
+            ];
+
+            $revokedCount = MemberDevice::query()
+                ->where('member_id', $member->id)
+                ->active()
+                ->update([
+                    'revoked_at' => $now,
+                    'revoked_by_member_id' => $resolvedActorMember?->id,
+                    'revoke_reason' => $cleanReason,
+                    'updated_at' => $now,
+                ]);
+
+            Member::withoutAuditing(function () use ($member): void {
+                $member->update(['device_fingerprint' => null]);
+            });
+
+            $this->auditTrailService->record(
+                action: AuditTrail::ACTION_UPDATED,
+                auditableType: Member::class,
+                auditableId: $member->id,
+                auditableLabel: $member->name,
+                summary: "Reset ikatan perangkat pegawai {$member->name} ({$cleanReason}).",
+                before: $before,
+                after: [
+                    'device_bound' => false,
+                    'revoked_device_count' => $revokedCount,
+                    'revoke_reason' => $cleanReason,
+                ],
+                metadata: [
+                    'event' => 'device_reset',
+                    'permission' => 'device.reset',
+                    'revoked_device_count' => $revokedCount,
+                ],
+                actorUser: $actorUser,
+                actorMember: $resolvedActorMember,
+            );
+
+            return $revokedCount;
+        });
     }
 
     private function resolveBoundFingerprint(Member $member, ?MemberDevice $activeDevice): ?string

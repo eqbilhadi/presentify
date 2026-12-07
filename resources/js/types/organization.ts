@@ -61,6 +61,11 @@ export type MemberListItem = {
     unit_id: number | null;
     unit: MemberUnitRef | null;
     device_fingerprint: string | null;
+    active_device?: {
+        device_label: string | null;
+        bound_at: string | null;
+        last_seen_at: string | null;
+    } | null;
     status: string;
     is_active: boolean;
     roles: MemberRoleRef[];

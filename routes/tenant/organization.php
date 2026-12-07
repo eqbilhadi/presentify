@@ -44,6 +44,9 @@ Route::middleware(['auth', 'verified'])
         Route::patch('/{member}/unit', [MemberController::class, 'updateUnit'])
             ->middleware('permission:members.update')
             ->name('unit.update');
+        Route::post('/{member}/reset-device', [MemberController::class, 'resetDevice'])
+            ->middleware('permission:device.reset')
+            ->name('device.reset');
         Route::delete('/{member}', [MemberController::class, 'destroy'])
             ->middleware('permission:members.delete')
             ->name('destroy');

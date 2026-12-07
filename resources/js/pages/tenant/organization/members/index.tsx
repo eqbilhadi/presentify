@@ -4,6 +4,7 @@ import {
     Building2,
     Pencil,
     Plus,
+    RotateCcw,
     Search,
     Smartphone,
     Trash2,
@@ -41,6 +42,7 @@ import {
     store as storeMemberRoute,
     update as updateMemberRoute,
 } from '@/routes/tenant/organization/members';
+import { reset as resetMemberDeviceRoute } from '@/routes/tenant/organization/members/device';
 import { update as updateMemberUnitRoute } from '@/routes/tenant/organization/members/unit';
 import type {
     AvailableTenantUserOption,
@@ -95,6 +97,7 @@ export default function OrganizationMemberIndex({
     const canCreate = can('members.create');
     const canUpdate = can('members.update');
     const canDelete = can('members.delete');
+    const canResetDevice = can('device.reset');
 
     const employeeLabel = useTerminology('employee', 'Pegawai');
     const unitLabel = useTerminology('unit', 'Unit Kerja');
@@ -138,6 +141,12 @@ export default function OrganizationMemberIndex({
     );
     const [deleting, setDeleting] = useState(false);
     const [deleteError, setDeleteError] = useState<string | null>(null);
+
+    const [resettingDeviceMember, setResettingDeviceMember] =
+        useState<MemberListItem | null>(null);
+    const resetDeviceForm = useForm<{ reason: string }>({
+        reason: '',
+    });
 
     const hasActiveFilter =
         filters.search.trim() !== '' ||
@@ -384,6 +393,28 @@ export default function OrganizationMemberIndex({
             preserveScroll: true,
             onSuccess: () => setPlacementMember(null),
         });
+    }
+
+    function openResetDeviceDialog(member: MemberListItem) {
+        resetDeviceForm.clearErrors();
+        resetDeviceForm.setData({ reason: '' });
+        setResettingDeviceMember(member);
+    }
+
+    function submitResetDeviceForm(event: React.FormEvent) {
+        event.preventDefault();
+
+        if (!resettingDeviceMember) {
+            return;
+        }
+
+        resetDeviceForm.post(
+            resetMemberDeviceRoute.url(resettingDeviceMember.id),
+            {
+                preserveScroll: true,
+                onSuccess: () => setResettingDeviceMember(null),
+            },
+        );
     }
 
     function openDeleteDialog(member: MemberListItem) {
@@ -690,7 +721,9 @@ export default function OrganizationMemberIndex({
                                             <th className="px-4 py-3">
                                                 Status
                                             </th>
-                                            {(canUpdate || canDelete) && (
+                                            {(canUpdate ||
+                                                canDelete ||
+                                                canResetDevice) && (
                                                 <th className="px-4 py-3 text-right">
                                                     Aksi
                                                 </th>
@@ -718,7 +751,11 @@ export default function OrganizationMemberIndex({
                                                                 className="size-3"
                                                                 aria-hidden="true"
                                                             />
-                                                            Perangkat terikat
+                                                            {member
+                                                                .active_device
+                                                                ?.device_label
+                                                                ? `Perangkat: ${member.active_device.device_label}`
+                                                                : 'Perangkat terikat'}
                                                         </div>
                                                     )}
                                                 </td>
@@ -802,9 +839,32 @@ export default function OrganizationMemberIndex({
                                                             : 'Nonaktif'}
                                                     </Badge>
                                                 </td>
-                                                {(canUpdate || canDelete) && (
+                                                {(canUpdate ||
+                                                    canDelete ||
+                                                    canResetDevice) && (
                                                     <td className="px-4 py-3 text-right align-top">
                                                         <div className="inline-flex items-center gap-1">
+                                                            {canResetDevice &&
+                                                                member.device_fingerprint && (
+                                                                    <Button
+                                                                        type="button"
+                                                                        variant="ghost"
+                                                                        size="icon"
+                                                                        onClick={() =>
+                                                                            openResetDeviceDialog(
+                                                                                member,
+                                                                            )
+                                                                        }
+                                                                        title="Reset Perangkat"
+                                                                        aria-label={`Reset perangkat ${member.name}`}
+                                                                        className="size-8"
+                                                                    >
+                                                                        <RotateCcw
+                                                                            className="size-4"
+                                                                            aria-hidden="true"
+                                                                        />
+                                                                    </Button>
+                                                                )}
                                                             {canUpdate && (
                                                                 <Button
                                                                     type="button"
@@ -902,8 +962,31 @@ export default function OrganizationMemberIndex({
                                             </div>
                                         </div>
 
-                                        {(canUpdate || canDelete) && (
+                                        {(canUpdate ||
+                                            canDelete ||
+                                            (canResetDevice &&
+                                                member.device_fingerprint)) && (
                                             <div className="flex flex-wrap gap-2 border-t pt-3">
+                                                {canResetDevice &&
+                                                    member.device_fingerprint && (
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            size="sm"
+                                                            onClick={() =>
+                                                                openResetDeviceDialog(
+                                                                    member,
+                                                                )
+                                                            }
+                                                            className="min-h-11"
+                                                        >
+                                                            <RotateCcw
+                                                                className="size-4"
+                                                                aria-hidden="true"
+                                                            />
+                                                            Reset Perangkat
+                                                        </Button>
+                                                    )}
                                                 {canUpdate && (
                                                     <>
                                                         <Button
@@ -1490,6 +1573,92 @@ export default function OrganizationMemberIndex({
                             Hapus {employeeLabel}
                         </Button>
                     </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            <Dialog
+                open={resettingDeviceMember !== null}
+                onOpenChange={(open) => {
+                    if (!open && !resetDeviceForm.processing) {
+                        setResettingDeviceMember(null);
+                    }
+                }}
+            >
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Reset Ikatan Perangkat</DialogTitle>
+                        <DialogDescription>
+                            Mencabut ikatan perangkat{' '}
+                            <span className="font-medium text-foreground">
+                                {resettingDeviceMember?.name}
+                            </span>
+                            {resettingDeviceMember?.active_device?.device_label
+                                ? ` (${resettingDeviceMember.active_device.device_label})`
+                                : ''}
+                            . Pegawai dapat menautkan perangkat baru saat
+                            presensi berikutnya.
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <form
+                        onSubmit={submitResetDeviceForm}
+                        className="space-y-4"
+                    >
+                        <div className="space-y-2">
+                            <Label htmlFor="reset-device-reason">
+                                Alasan Reset Perangkat
+                            </Label>
+                            <Input
+                                id="reset-device-reason"
+                                value={resetDeviceForm.data.reason}
+                                onChange={(event) =>
+                                    resetDeviceForm.setData(
+                                        'reason',
+                                        event.target.value,
+                                    )
+                                }
+                                placeholder="Contoh: Ganti HP baru / ganti browser kerja"
+                                minLength={3}
+                                maxLength={255}
+                                required
+                                autoFocus
+                            />
+                            <InputError
+                                message={
+                                    resetDeviceForm.errors.reason ??
+                                    (
+                                        resetDeviceForm.errors as Record<
+                                            string,
+                                            string | undefined
+                                        >
+                                    ).device
+                                }
+                            />
+                        </div>
+
+                        <DialogFooter>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => setResettingDeviceMember(null)}
+                                disabled={resetDeviceForm.processing}
+                            >
+                                Batal
+                            </Button>
+                            <Button
+                                type="submit"
+                                disabled={resetDeviceForm.processing}
+                            >
+                                {resetDeviceForm.processing && (
+                                    <Spinner
+                                        className="size-4"
+                                        aria-hidden="true"
+                                    />
+                                )}
+                                Reset Perangkat
+                            </Button>
+                        </DialogFooter>
+                    </form>
                 </DialogContent>
             </Dialog>
         </>

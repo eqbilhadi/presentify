@@ -1,4 +1,4 @@
-import { Head, router } from '@inertiajs/react';
+import { Head, router, useForm } from '@inertiajs/react';
 import {
     BarChart2,
     ChevronLeft,
@@ -6,13 +6,24 @@ import {
     Columns3,
     Download,
     FileSpreadsheet,
+    Pencil,
+    Plus,
     RotateCcw,
     Search,
 } from 'lucide-react';
 import { useState } from 'react';
+import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -22,7 +33,9 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { Spinner } from '@/components/ui/spinner';
 import { usePermission } from '@/hooks/use-permission';
+import { override as overrideAttendanceRoute } from '@/routes/tenant/attendance';
 import {
     exportMethod as exportReportRoute,
     index as reportsIndexRoute,
@@ -93,12 +106,25 @@ function renderCellValue(
             return record.policy_name;
         case 'status':
             return (
-                <Badge
-                    variant="outline"
-                    className={STATUS_BADGE_MAP[record.status]}
-                >
-                    {record.status_label}
-                </Badge>
+                <div className="inline-flex items-center gap-1.5">
+                    <Badge
+                        variant="outline"
+                        className={STATUS_BADGE_MAP[record.status]}
+                    >
+                        {record.status_label}
+                    </Badge>
+                    {record.is_overridden && (
+                        <Badge
+                            variant="secondary"
+                            title={
+                                record.override_reason ?? 'Dikoreksi oleh admin'
+                            }
+                            className="text-[10px]"
+                        >
+                            Koreksi
+                        </Badge>
+                    )}
+                </div>
             );
         case 'check_in_at':
             return (
@@ -141,6 +167,23 @@ function renderCellValue(
     }
 }
 
+type OverrideFormState = {
+    attendance_id: number | null;
+    member_id: string;
+    attendance_date: string;
+    status: AttendanceStatus;
+    check_in_time: string;
+    check_out_time: string;
+    clear_check_in: boolean;
+    clear_check_out: boolean;
+    notes: string;
+    reason: string;
+};
+
+function todayDateInput(): string {
+    return new Date().toISOString().slice(0, 10);
+}
+
 export default function AttendanceReportsIndex({
     records,
     pagination,
@@ -156,6 +199,7 @@ export default function AttendanceReportsIndex({
 }: Props) {
     const { can } = usePermission();
     const canExport = can('attendance_reports.export');
+    const canOverride = can('attendance.override');
 
     const [dateFrom, setDateFrom] = useState(filters.date_from);
     const [dateTo, setDateTo] = useState(filters.date_to);
@@ -164,6 +208,99 @@ export default function AttendanceReportsIndex({
         initialSelectedColumns,
     );
     const [showColumnsPanel, setShowColumnsPanel] = useState(false);
+
+    const [overrideDialogOpen, setOverrideDialogOpen] = useState(false);
+    const [overridingRecord, setOverridingRecord] =
+        useState<AttendanceReportRecord | null>(null);
+    const overrideForm = useForm<OverrideFormState>({
+        attendance_id: null,
+        member_id: memberOptions[0] ? String(memberOptions[0].id) : '',
+        attendance_date: todayDateInput(),
+        status: 'present',
+        check_in_time: '',
+        check_out_time: '',
+        clear_check_in: false,
+        clear_check_out: false,
+        notes: '',
+        reason: '',
+    });
+
+    function openRecordOverrideDialog(record: AttendanceReportRecord) {
+        setOverridingRecord(record);
+        overrideForm.clearErrors();
+        overrideForm.setData({
+            attendance_id: record.id,
+            member_id: String(record.member_id),
+            attendance_date: record.attendance_date,
+            status: record.status,
+            check_in_time: record.check_in_at
+                ? record.check_in_at.slice(0, 5)
+                : '',
+            check_out_time: record.check_out_at
+                ? record.check_out_at.slice(0, 5)
+                : '',
+            clear_check_in: false,
+            clear_check_out: false,
+            notes: record.notes ?? '',
+            reason: '',
+        });
+        setOverrideDialogOpen(true);
+    }
+
+    function openManualOverrideDialog() {
+        setOverridingRecord(null);
+        overrideForm.clearErrors();
+        overrideForm.setData({
+            attendance_id: null,
+            member_id: memberOptions[0] ? String(memberOptions[0].id) : '',
+            attendance_date: todayDateInput(),
+            status: 'present',
+            check_in_time: '08:00',
+            check_out_time: '17:00',
+            clear_check_in: false,
+            clear_check_out: false,
+            notes: '',
+            reason: '',
+        });
+        setOverrideDialogOpen(true);
+    }
+
+    function submitOverrideForm(event: React.FormEvent) {
+        event.preventDefault();
+
+        overrideForm.transform((data) => ({
+            attendance_id: data.attendance_id,
+            member_id:
+                data.attendance_id !== null
+                    ? undefined
+                    : data.member_id !== ''
+                      ? Number(data.member_id)
+                      : undefined,
+            attendance_date:
+                data.attendance_id !== null ? undefined : data.attendance_date,
+            status: data.status,
+            check_in_time: data.clear_check_in
+                ? null
+                : data.check_in_time.trim() !== ''
+                  ? data.check_in_time
+                  : null,
+            check_out_time: data.clear_check_out
+                ? null
+                : data.check_out_time.trim() !== ''
+                  ? data.check_out_time
+                  : null,
+            clear_check_in: data.clear_check_in,
+            clear_check_out: data.clear_check_out,
+            notes: data.notes.trim() !== '' ? data.notes.trim() : null,
+            reason: data.reason.trim(),
+        }));
+
+        overrideForm.post(overrideAttendanceRoute.url(), {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => setOverrideDialogOpen(false),
+        });
+    }
 
     const hasActiveFilters =
         filters.date_from !== '' ||
@@ -290,6 +427,17 @@ export default function AttendanceReportsIndex({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                        {canOverride && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={openManualOverrideDialog}
+                            >
+                                <Plus className="size-4" aria-hidden="true" />
+                                Koreksi Manual
+                            </Button>
+                        )}
                         <Button
                             type="button"
                             variant="outline"
@@ -709,6 +857,11 @@ export default function AttendanceReportsIndex({
                                                 {columnLabels[colKey] ?? colKey}
                                             </th>
                                         ))}
+                                        {canOverride && (
+                                            <th className="px-4 py-3 text-right font-medium whitespace-nowrap">
+                                                Aksi
+                                            </th>
+                                        )}
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y">
@@ -728,6 +881,27 @@ export default function AttendanceReportsIndex({
                                                     )}
                                                 </td>
                                             ))}
+                                            {canOverride && (
+                                                <td className="px-4 py-3 text-right whitespace-nowrap">
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={() =>
+                                                            openRecordOverrideDialog(
+                                                                record,
+                                                            )
+                                                        }
+                                                        aria-label={`Koreksi presensi ${record.member_name} (${record.attendance_date})`}
+                                                    >
+                                                        <Pencil
+                                                            className="size-3.5"
+                                                            aria-hidden="true"
+                                                        />
+                                                        Koreksi
+                                                    </Button>
+                                                </td>
+                                            )}
                                         </tr>
                                     ))}
                                 </tbody>
@@ -787,6 +961,268 @@ export default function AttendanceReportsIndex({
                     </>
                 )}
             </div>
+
+            <Dialog
+                open={overrideDialogOpen}
+                onOpenChange={(open) => {
+                    if (!overrideForm.processing) {
+                        setOverrideDialogOpen(open);
+                    }
+                }}
+            >
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+                    <DialogHeader>
+                        <DialogTitle>Koreksi Presensi (Override)</DialogTitle>
+                        <DialogDescription>
+                            {overridingRecord
+                                ? `Koreksi manual kehadiran ${overridingRecord.member_name} pada tanggal ${overridingRecord.attendance_date}.`
+                                : 'Catat atau perbaiki kehadiran pegawai secara manual dengan alasan teraudit.'}
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <form onSubmit={submitOverrideForm} className="space-y-4">
+                        {!overridingRecord && (
+                            <div className="grid gap-4 sm:grid-cols-2">
+                                <div className="space-y-2">
+                                    <Label htmlFor="override-member">
+                                        Pegawai
+                                    </Label>
+                                    <Select
+                                        value={overrideForm.data.member_id}
+                                        onValueChange={(value) =>
+                                            overrideForm.setData(
+                                                'member_id',
+                                                value,
+                                            )
+                                        }
+                                    >
+                                        <SelectTrigger
+                                            id="override-member"
+                                            className="w-full"
+                                        >
+                                            <SelectValue placeholder="Pilih pegawai" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {memberOptions.map((member) => (
+                                                <SelectItem
+                                                    key={member.id}
+                                                    value={String(member.id)}
+                                                >
+                                                    {member.name}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                    <InputError
+                                        message={overrideForm.errors.member_id}
+                                    />
+                                </div>
+
+                                <div className="space-y-2">
+                                    <Label htmlFor="override-date">
+                                        Tanggal Presensi
+                                    </Label>
+                                    <Input
+                                        id="override-date"
+                                        type="date"
+                                        value={
+                                            overrideForm.data.attendance_date
+                                        }
+                                        onChange={(event) =>
+                                            overrideForm.setData(
+                                                'attendance_date',
+                                                event.target.value,
+                                            )
+                                        }
+                                        required
+                                    />
+                                    <InputError
+                                        message={
+                                            overrideForm.errors.attendance_date
+                                        }
+                                    />
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="space-y-2">
+                            <Label htmlFor="override-status">
+                                Status Kehadiran
+                            </Label>
+                            <Select
+                                value={overrideForm.data.status}
+                                onValueChange={(value) =>
+                                    overrideForm.setData(
+                                        'status',
+                                        value as AttendanceStatus,
+                                    )
+                                }
+                            >
+                                <SelectTrigger
+                                    id="override-status"
+                                    className="w-full"
+                                >
+                                    <SelectValue placeholder="Pilih status" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {statusOptions.map((option) => (
+                                        <SelectItem
+                                            key={option.value}
+                                            value={option.value}
+                                        >
+                                            {option.label}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                            <InputError message={overrideForm.errors.status} />
+                        </div>
+
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="space-y-2">
+                                <Label htmlFor="override-check-in">
+                                    Jam Masuk (Opsional)
+                                </Label>
+                                <Input
+                                    id="override-check-in"
+                                    type="time"
+                                    value={overrideForm.data.check_in_time}
+                                    disabled={overrideForm.data.clear_check_in}
+                                    onChange={(event) =>
+                                        overrideForm.setData(
+                                            'check_in_time',
+                                            event.target.value,
+                                        )
+                                    }
+                                    className="tabular-nums"
+                                />
+                                {overridingRecord?.check_in_at && (
+                                    <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                                        <Checkbox
+                                            checked={
+                                                overrideForm.data.clear_check_in
+                                            }
+                                            onCheckedChange={(checked) =>
+                                                overrideForm.setData(
+                                                    'clear_check_in',
+                                                    checked === true,
+                                                )
+                                            }
+                                        />
+                                        Kosongkan jam masuk
+                                    </label>
+                                )}
+                                <InputError
+                                    message={overrideForm.errors.check_in_time}
+                                />
+                            </div>
+
+                            <div className="space-y-2">
+                                <Label htmlFor="override-check-out">
+                                    Jam Pulang (Opsional)
+                                </Label>
+                                <Input
+                                    id="override-check-out"
+                                    type="time"
+                                    value={overrideForm.data.check_out_time}
+                                    disabled={overrideForm.data.clear_check_out}
+                                    onChange={(event) =>
+                                        overrideForm.setData(
+                                            'check_out_time',
+                                            event.target.value,
+                                        )
+                                    }
+                                    className="tabular-nums"
+                                />
+                                {overridingRecord?.check_out_at && (
+                                    <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                                        <Checkbox
+                                            checked={
+                                                overrideForm.data
+                                                    .clear_check_out
+                                            }
+                                            onCheckedChange={(checked) =>
+                                                overrideForm.setData(
+                                                    'clear_check_out',
+                                                    checked === true,
+                                                )
+                                            }
+                                        />
+                                        Kosongkan jam pulang
+                                    </label>
+                                )}
+                                <InputError
+                                    message={overrideForm.errors.check_out_time}
+                                />
+                            </div>
+                        </div>
+
+                        <div className="space-y-2">
+                            <Label htmlFor="override-reason">
+                                Alasan Koreksi *
+                            </Label>
+                            <Input
+                                id="override-reason"
+                                value={overrideForm.data.reason}
+                                onChange={(event) =>
+                                    overrideForm.setData(
+                                        'reason',
+                                        event.target.value,
+                                    )
+                                }
+                                placeholder="Contoh: Kiosk lobi bermasalah saat jam masuk pagi"
+                                minLength={5}
+                                maxLength={500}
+                                required
+                                autoFocus
+                            />
+                            <InputError message={overrideForm.errors.reason} />
+                        </div>
+
+                        <div className="space-y-2">
+                            <Label htmlFor="override-notes">
+                                Catatan Kehadiran (Opsional)
+                            </Label>
+                            <Input
+                                id="override-notes"
+                                value={overrideForm.data.notes}
+                                onChange={(event) =>
+                                    overrideForm.setData(
+                                        'notes',
+                                        event.target.value,
+                                    )
+                                }
+                                placeholder="Catatan tambahan untuk riwayat pegawai"
+                                maxLength={500}
+                            />
+                            <InputError message={overrideForm.errors.notes} />
+                        </div>
+
+                        <DialogFooter>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => setOverrideDialogOpen(false)}
+                                disabled={overrideForm.processing}
+                            >
+                                Batal
+                            </Button>
+                            <Button
+                                type="submit"
+                                disabled={overrideForm.processing}
+                            >
+                                {overrideForm.processing && (
+                                    <Spinner
+                                        className="size-4"
+                                        aria-hidden="true"
+                                    />
+                                )}
+                                Simpan Koreksi
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
         </>
     );
 }
