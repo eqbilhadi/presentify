@@ -121,14 +121,14 @@ Fokus: Menyediakan perangkat lobi bersama dengan otorisasi aman dan QR Code dina
     - OOP Service: `App\Services\Kiosk\KioskPairingService` (generate 6-digit pairing code ber-TTL 10 menit, tukar kode menjadi _scoped kiosk token_ ter-hash SHA-256, middleware autentikasi `EnsureValidKioskToken` yang membatasi akses hanya ke izin `kiosk.qr.display` & `kiosk.scan`).
     - Feature test: generate kode pairing, klaim kode valid, penolakan kode kedaluwarsa/terpakai, dan pembatasan akses token kiosk.
 
-- [ ] **Langkah 10.2: Dynamic TOTP QR Generator & Validator**
+- [x] **Langkah 10.2: Dynamic TOTP QR Generator & Validator**
     - OOP Service: `App\Services\Kiosk\KioskQrService`:
         - Menghasilkan payload QR TOTP berbasis `totp_secret` & jendela waktu (`rotation_seconds`, default 20 detik) beserta sisa detik hitung mundur.
         - Memvalidasi token QR yang dipindai oleh pegawai saat check-in/out (toleransi ±1 window untuk _clock drift_, menolak QR lama/screenshot, dan menandai `check_in_method = 'qr_kiosk'`).
     - Integrasi validasi QR Kiosk ke `AttendanceCheckInService` & endpoint `GET /kiosk/qr-token` (khusus perangkat kiosk terotorisasi).
     - Unit & feature test: rotasi token per window, validasi token aktif, penolakan token kedaluwarsa/palsu, dan pencatatan presensi metode `qr_kiosk`.
 
-- [ ] **Langkah 10.3: UI Mode Kiosk Fullscreen & Panel Manajemen Kiosk Admin**
+- [x] **Langkah 10.3: UI Mode Kiosk Fullscreen & Panel Manajemen Kiosk Admin**
     - Routes baru 1-level: `routes/tenant/kiosk.php` (panel admin `permission:kiosk.manage` & layar anjungan `kiosk.token`).
     - Frontend React Admin (`resources/js/pages/tenant/kiosk/index.tsx`): daftar perangkat kiosk, buat perangkat baru & tampilkan 6-digit pairing code, atur interval rotasi QR (15–30 detik), status heartbeat, dan tombol cabut akses (_revoke_).
     - Frontend React Anjungan (`resources/js/pages/tenant/kiosk/display.tsx` & `pair.tsx`): form input 6-digit pairing code, layar fullscreen white-label instansi menampilkan QR dinamis + progress countdown rotasi + dukungan mode pemindaian bergantian.

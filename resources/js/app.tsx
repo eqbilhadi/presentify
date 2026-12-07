@@ -4,6 +4,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { initializeTheme } from '@/hooks/use-appearance';
 import AppLayout from '@/layouts/app-layout';
 import AuthLayout from '@/layouts/auth-layout';
+import KioskLayout from '@/layouts/kiosk-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 import { registerServiceWorker } from '@/lib/pwa';
 
@@ -15,6 +16,9 @@ void createInertiaApp({
         switch (true) {
             case name === 'welcome':
                 return null;
+            case name === 'tenant/kiosk/display':
+            case name === 'tenant/kiosk/pair':
+                return KioskLayout;
             case name.startsWith('auth/'):
                 return AuthLayout;
             case name.startsWith('settings/'):

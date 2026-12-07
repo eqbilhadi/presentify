@@ -41,6 +41,7 @@ abstract class AttendanceCaptureRequest extends FormRequest
             'photo' => ['nullable', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
             'device_fingerprint' => ['nullable', 'string', 'max:128'],
             'device_label' => ['nullable', 'string', 'max:150'],
+            'kiosk_qr_token' => ['nullable', 'string', 'max:120'],
             'client_recorded_at' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:500'],
             'liveness_meta' => ['nullable', 'array'],
@@ -75,6 +76,8 @@ abstract class AttendanceCaptureRequest extends FormRequest
             'client_recorded_at.date' => 'Format waktu perangkat tidak valid.',
             'notes.max' => 'Catatan maksimal 500 karakter.',
             'liveness_meta.array' => 'Metadata liveness harus berupa objek JSON yang valid.',
+            'kiosk_qr_token.string' => 'Format token QR Kiosk tidak valid.',
+            'kiosk_qr_token.max' => 'Format token QR Kiosk melebihi panjang maksimal.',
         ];
     }
 }

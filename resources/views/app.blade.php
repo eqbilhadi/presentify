@@ -62,13 +62,13 @@
             <style id="tenant-theme-initial">
                 :root {
                     @foreach ($tenantThemePayload['css_variables'] as $var => $val)
-                        {{ $var }}: {{ $val }};
+                        {{ $var }}: {!! str_replace(['<', '>', ';', '}'], '', (string) $val) !!};
                     @endforeach
                 }
                 @if (! empty($tenantThemePayload['dark_css_variables']))
                 .dark {
                     @foreach ($tenantThemePayload['dark_css_variables'] as $var => $val)
-                        {{ $var }}: {{ $val }};
+                        {{ $var }}: {!! str_replace(['<', '>', ';', '}'], '', (string) $val) !!};
                     @endforeach
                 }
                 @endif

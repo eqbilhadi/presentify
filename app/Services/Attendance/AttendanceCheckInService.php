@@ -12,6 +12,7 @@ use App\Models\MemberDevice;
 use App\Models\Unit;
 use App\Models\User;
 use App\Services\Audit\AuditTrailService;
+use App\Services\Kiosk\KioskQrService;
 use App\Services\Organization\DeviceBindingService;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -39,6 +40,7 @@ class AttendanceCheckInService
         private readonly PolicyEvaluatorService $policyEvaluatorService,
         private readonly LocationIntegrityService $locationIntegrityService,
         private readonly DeviceBindingService $deviceBindingService,
+        private readonly KioskQrService $kioskQrService,
         private readonly AuditTrailService $auditTrailService,
     ) {}
 
@@ -145,6 +147,7 @@ class AttendanceCheckInService
         ?string $userAgent = null,
         bool $isOfflineSync = false,
         ?string $offlinePayloadSignature = null,
+        bool $skipDeviceBinding = false,
     ): Attendance {
         $this->ensureMemberIsActive($member);
 
@@ -158,6 +161,7 @@ class AttendanceCheckInService
         $clientUuid = $this->normalizeNullableString($payload['client_uuid'] ?? null);
         $deviceFingerprint = $this->normalizeNullableString($payload['device_fingerprint'] ?? null);
         $deviceLabel = $this->normalizeNullableString($payload['device_label'] ?? null);
+        $kioskQrToken = $this->normalizeNullableString($payload['kiosk_qr_token'] ?? null);
         $notes = $this->normalizeNullableString($payload['notes'] ?? null);
         $latitude = is_numeric($payload['latitude'] ?? null) ? (float) $payload['latitude'] : null;
         $longitude = is_numeric($payload['longitude'] ?? null) ? (float) $payload['longitude'] : null;
@@ -194,7 +198,9 @@ class AttendanceCheckInService
             }
         }
 
-        $this->deviceBindingService->assertMatchesBoundDevice($member, $deviceFingerprint);
+        if (! $skipDeviceBinding) {
+            $this->deviceBindingService->assertMatchesBoundDevice($member, $deviceFingerprint);
+        }
 
         $methodValidation = $this->validateCaptureRequirements(
             member: $member,
@@ -210,6 +216,7 @@ class AttendanceCheckInService
             actorUser: $actorUser,
             existingAttendance: $existingToday,
             action: 'check_in',
+            kioskQrToken: $kioskQrToken,
         );
 
         $usedMonthlyTolerance = $this->getMonthlyUsedToleranceMinutes($member, $now);
@@ -257,6 +264,7 @@ class AttendanceCheckInService
                 $actorUser,
                 $isOfflineSync,
                 $offlinePayloadSignature,
+                $skipDeviceBinding,
             ): Attendance {
                 $status = $evaluation['status'] === 'late'
                     ? Attendance::STATUS_LATE
@@ -288,10 +296,13 @@ class AttendanceCheckInService
                     ],
                     'device_fingerprint' => $deviceFingerprint,
                     'liveness_meta' => $livenessMeta,
-                    'integrity_flags' => [
+                    'integrity_flags' => array_filter([
                         'evaluation' => $this->extractEvaluationFlags($evaluation),
                         'anomalies' => $methodValidation['anomalies'],
-                    ],
+                        'kiosk' => $methodValidation['kiosk_meta'] !== null
+                            ? ['check_in' => $methodValidation['kiosk_meta']]
+                            : null,
+                    ], static fn (mixed $value): bool => $value !== null),
                     'is_offline_sync' => $isOfflineSync,
                     'client_recorded_at' => $clientRecordedAt,
                     'offline_payload_signature' => $offlinePayloadSignature,
@@ -309,14 +320,16 @@ class AttendanceCheckInService
                     return Attendance::query()->create($attributes);
                 });
 
-                $this->deviceBindingService->bindOrTouchDevice(
-                    member: $member,
-                    incomingFingerprint: $deviceFingerprint,
-                    deviceLabel: $deviceLabel,
-                    userAgent: $userAgent,
-                    at: $now,
-                    actorUser: $actorUser,
-                );
+                if (! $skipDeviceBinding) {
+                    $this->deviceBindingService->bindOrTouchDevice(
+                        member: $member,
+                        incomingFingerprint: $deviceFingerprint,
+                        deviceLabel: $deviceLabel,
+                        userAgent: $userAgent,
+                        at: $now,
+                        actorUser: $actorUser,
+                    );
+                }
 
                 $this->auditTrailService->record(
                     action: AuditTrail::ACTION_CREATED,
@@ -374,6 +387,7 @@ class AttendanceCheckInService
         ?string $userAgent = null,
         bool $isOfflineSync = false,
         ?string $offlinePayloadSignature = null,
+        bool $skipDeviceBinding = false,
     ): Attendance {
         $this->ensureMemberIsActive($member);
 
@@ -408,6 +422,7 @@ class AttendanceCheckInService
         $clientUuid = $this->normalizeNullableString($payload['client_uuid'] ?? null);
         $deviceFingerprint = $this->normalizeNullableString($payload['device_fingerprint'] ?? null);
         $deviceLabel = $this->normalizeNullableString($payload['device_label'] ?? null);
+        $kioskQrToken = $this->normalizeNullableString($payload['kiosk_qr_token'] ?? null);
         $notes = $this->normalizeNullableString($payload['notes'] ?? null);
         $latitude = is_numeric($payload['latitude'] ?? null) ? (float) $payload['latitude'] : null;
         $longitude = is_numeric($payload['longitude'] ?? null) ? (float) $payload['longitude'] : null;
@@ -416,7 +431,9 @@ class AttendanceCheckInService
         /** @var array<string, mixed>|null $livenessMeta */
         $livenessMeta = is_array($payload['liveness_meta'] ?? null) ? $payload['liveness_meta'] : null;
 
-        $this->deviceBindingService->assertMatchesBoundDevice($member, $deviceFingerprint);
+        if (! $skipDeviceBinding) {
+            $this->deviceBindingService->assertMatchesBoundDevice($member, $deviceFingerprint);
+        }
 
         $methodValidation = $this->validateCaptureRequirements(
             member: $member,
@@ -432,6 +449,7 @@ class AttendanceCheckInService
             actorUser: $actorUser,
             existingAttendance: $attendance,
             action: 'check_out',
+            kioskQrToken: $kioskQrToken,
         );
 
         $priorMonthlyTolerance = $this->getMonthlyUsedToleranceMinutes($member, $checkInAt, $attendance->id);
@@ -486,6 +504,7 @@ class AttendanceCheckInService
                 $clientUuid,
                 $isOfflineSync,
                 $offlinePayloadSignature,
+                $skipDeviceBinding,
             ): Attendance {
                 $before = [
                     'check_out_at' => $attendance->check_out_at?->toIso8601String(),
@@ -521,6 +540,15 @@ class AttendanceCheckInService
                     $existingAnomalies,
                     $methodValidation['anomalies'],
                 )));
+
+                if ($methodValidation['kiosk_meta'] !== null) {
+                    $existingKioskFlags = is_array($integrityFlags['kiosk'] ?? null)
+                        ? $integrityFlags['kiosk']
+                        : [];
+                    $integrityFlags['kiosk'] = array_merge($existingKioskFlags, [
+                        'check_out' => $methodValidation['kiosk_meta'],
+                    ]);
+                }
 
                 if ($isOfflineSync) {
                     $existingOfflineSync = is_array($integrityFlags['offline_sync'] ?? null)
@@ -565,14 +593,16 @@ class AttendanceCheckInService
 
                 $updated = $attendance->refresh();
 
-                $this->deviceBindingService->bindOrTouchDevice(
-                    member: $member,
-                    incomingFingerprint: $deviceFingerprint,
-                    deviceLabel: $deviceLabel,
-                    userAgent: $userAgent,
-                    at: $now,
-                    actorUser: $actorUser,
-                );
+                if (! $skipDeviceBinding) {
+                    $this->deviceBindingService->bindOrTouchDevice(
+                        member: $member,
+                        incomingFingerprint: $deviceFingerprint,
+                        deviceLabel: $deviceLabel,
+                        userAgent: $userAgent,
+                        at: $now,
+                        actorUser: $actorUser,
+                    );
+                }
 
                 $this->auditTrailService->record(
                     action: AuditTrail::ACTION_UPDATED,
@@ -672,6 +702,7 @@ class AttendanceCheckInService
      *     geofence_bypassed: bool,
      *     anomalies: array<int, string>,
      *     bypass_meta: array<string, mixed>|null,
+     *     kiosk_meta: array<string, mixed>|null,
      * }
      */
     private function validateCaptureRequirements(
@@ -688,6 +719,7 @@ class AttendanceCheckInService
         ?User $actorUser = null,
         ?Attendance $existingAttendance = null,
         string $action = 'check_in',
+        ?string $kioskQrToken = null,
     ): array {
         $validation = $this->locationIntegrityService->validateAndEnforce(
             member: $member,
@@ -713,7 +745,28 @@ class AttendanceCheckInService
             $this->validateLivenessMeta($livenessMeta);
         }
 
-        return $validation;
+        $kioskMeta = null;
+
+        if ($method === AttendancePolicy::METHOD_QR_KIOSK) {
+            if ($kioskQrToken === null || $kioskQrToken === '') {
+                throw ValidationException::withMessages([
+                    'kiosk_qr_token' => 'Token QR Kiosk wajib dipindai saat menggunakan metode QR Kiosk.',
+                ]);
+            }
+
+            $verifiedKiosk = $this->kioskQrService->validateQrToken($kioskQrToken, $at);
+            $kioskMeta = [
+                'device_id' => $verifiedKiosk['device']->id,
+                'device_name' => $verifiedKiosk['device']->name,
+                'unit_id' => $verifiedKiosk['device']->unit_id,
+                'window' => $verifiedKiosk['window'],
+                'drift_windows' => $verifiedKiosk['drift_windows'],
+            ];
+        }
+
+        return array_merge($validation, [
+            'kiosk_meta' => $kioskMeta,
+        ]);
     }
 
     /**

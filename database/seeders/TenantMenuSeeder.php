@@ -188,6 +188,16 @@ class TenantMenuSeeder extends Seeder
 
         $this->seedMenuWithActions([
             'parent_id' => $settingsGroup->id,
+            'sort_num' => 55,
+            'icon' => 'QrCode',
+            'label_name' => 'Mode Kiosk',
+            'route_name' => 'tenant.kiosk.index',
+            'url' => '/kiosk',
+            'permission_prefix' => 'kiosk',
+        ], [['action' => 'manage', 'label' => 'Kelola']], $admins);
+
+        $this->seedMenuWithActions([
+            'parent_id' => $settingsGroup->id,
             'sort_num' => 60,
             'icon' => 'Activity',
             'label_name' => 'Log Audit',

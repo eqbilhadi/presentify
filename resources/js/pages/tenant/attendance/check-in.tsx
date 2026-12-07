@@ -16,6 +16,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { CameraCapture } from '@/components/attendance/camera-capture';
+import { KioskQrScanner } from '@/components/attendance/kiosk-qr-scanner';
 import {
     OfflineSyncBanner,
     OfflineSyncStatusPill,
@@ -361,6 +362,7 @@ export default function AttendanceCheckInPage({
         accuracy_meters: number | null;
         photo: File | null;
         liveness_meta: LivenessMetaPayload | null;
+        kiosk_qr_token: string;
         notes: string;
     }>({
         method: allowedMethods[0],
@@ -370,6 +372,7 @@ export default function AttendanceCheckInPage({
         accuracy_meters: null,
         photo: null,
         liveness_meta: null,
+        kiosk_qr_token: '',
         notes: '',
     });
 
@@ -538,6 +541,7 @@ export default function AttendanceCheckInPage({
             method,
             photo: method === 'gps_selfie' ? prev.photo : null,
             liveness_meta: method === 'gps_selfie' ? prev.liveness_meta : null,
+            kiosk_qr_token: method === 'qr_kiosk' ? prev.kiosk_qr_token : '',
         }));
 
         if (method === 'gps_selfie' && geoState.status === 'idle') {
@@ -695,6 +699,10 @@ export default function AttendanceCheckInPage({
             liveness_meta: data.liveness_meta
                 ? JSON.stringify(data.liveness_meta)
                 : undefined,
+            kiosk_qr_token:
+                data.method === 'qr_kiosk' && data.kiosk_qr_token.trim() !== ''
+                    ? data.kiosk_qr_token.trim()
+                    : undefined,
             client_recorded_at: recordedAtIso,
             notes,
         }));
@@ -706,6 +714,7 @@ export default function AttendanceCheckInPage({
                     ...prev,
                     photo: null,
                     liveness_meta: null,
+                    kiosk_qr_token: '',
                     notes: '',
                 }));
             },
@@ -731,6 +740,8 @@ export default function AttendanceCheckInPage({
         formErrors.member;
 
     const requiresSelfie = form.data.method === 'gps_selfie';
+    const isQrKiosk = form.data.method === 'qr_kiosk';
+    const hasKioskQrToken = form.data.kiosk_qr_token.trim() !== '';
     const livenessPassed = Boolean(form.data.liveness_meta?.passed);
     const geofenceRule = activePolicy?.rules_json.geofence;
     const isGeofenceRequired = requiresSelfie && Boolean(geofenceRule?.enabled);
@@ -740,7 +751,8 @@ export default function AttendanceCheckInPage({
         !activePolicy ||
         form.processing ||
         queueingOffline ||
-        (requiresSelfie && (!form.data.photo || !livenessPassed));
+        (requiresSelfie && (!form.data.photo || !livenessPassed)) ||
+        (isQrKiosk && !hasKioskQrToken);
 
     const todayStatusBadge = todayAttendance
         ? STATUS_META[todayAttendance.status]
@@ -767,6 +779,10 @@ export default function AttendanceCheckInPage({
             return 'Menunggu koordinat GPS untuk verifikasi radius geofence kantor.';
         }
 
+        if (isQrKiosk && !hasKioskQrToken) {
+            return 'Pindai atau tempel token QR Kiosk dari layar anjungan terlebih dahulu.';
+        }
+
         return null;
     }, [
         activePolicy,
@@ -774,8 +790,10 @@ export default function AttendanceCheckInPage({
         currentMember,
         form.data.photo,
         geoState.status,
+        hasKioskQrToken,
         isCheckOutMode,
         isGeofenceRequired,
+        isQrKiosk,
         livenessPassed,
         requiresSelfie,
     ]);
@@ -1356,6 +1374,25 @@ export default function AttendanceCheckInPage({
                                                     helperText="Kompresi otomatis WebP/JPEG sebelum dikirim."
                                                 />
                                             </div>
+                                        ) : isQrKiosk ? (
+                                            <KioskQrScanner
+                                                value={form.data.kiosk_qr_token}
+                                                onChange={(token) =>
+                                                    setFormData(
+                                                        'kiosk_qr_token',
+                                                        token,
+                                                    )
+                                                }
+                                                disabled={
+                                                    !canCreate ||
+                                                    !currentMember ||
+                                                    !activePolicy ||
+                                                    form.processing
+                                                }
+                                                error={
+                                                    formErrors.kiosk_qr_token
+                                                }
+                                            />
                                         ) : (
                                             <div className="flex min-h-[305px] items-center rounded-lg border border-border bg-muted/30 p-5 sm:min-h-[365px]">
                                                 <div className="flex items-start gap-3">

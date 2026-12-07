@@ -8,6 +8,33 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ### 2026-12-07
 
+#### Ditambah — Langkah 10.3: UI Mode Kiosk Fullscreen & Panel Manajemen Kiosk Admin (Selesai Milestone 10 & Fase 2)
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **187 passed (2163 assertions)** (`82.21 detik`); `docker exec presentify-app php artisan tenants:seed --class=TenantMenuSeeder --force` -> **2 tenant terseeding**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (117 file)**; `npx tsc --noEmit` -> **0 error**; `npm run build` (`vp build`) -> **2412 modul (0 error)**; `./vendor/bin/phpstan analyse` & `./vendor/bin/pint` (berkas Langkah 10.3) -> **0 error**.
+
+- **Routes 1-Level, FormRequest & Thin Controller (`routes/tenant/kiosk.php`, `app/Http/Controllers/Tenant/Kiosk/KioskManagementController.php`, `KioskDisplayController.php`, `app/Http/Requests/Tenant/Kiosk/*`):**
+    - Panel admin berproteksi `permission:kiosk.manage`: `GET /kiosk`, `POST /kiosk/devices`, `PATCH /kiosk/devices/{kioskDevice}`, `POST /kiosk/devices/{kioskDevice}/pairing-code`, dan `POST /kiosk/devices/{kioskDevice}/revoke`.
+    - Alur anjungan fullscreen: `GET/POST /kiosk/pair` (klaim kode 6 digit & simpan cookie `HttpOnly` `kiosk_token`), `POST /kiosk/unpair`, `GET /kiosk/display` (`kiosk.token:kiosk.qr.display`), `GET /kiosk/qr-token`, dan `POST /kiosk/scan` (`kiosk.token:kiosk.scan`).
+- **QR SVG Dinamis & Mode Pemindaian Bergantian (`app/Services/Kiosk/KioskQrService.php`, `KioskManagementService.php`, `AttendanceCheckInService.php`, `EnsureValidKioskToken.php`):**
+    - Menambahkan rendering vektor QR SVG (`qr_svg`) via `bacon/bacon-qr-code` pada `KioskQrService::generateQrToken()`.
+    - Menambahkan `KioskManagementService::recordSharedKioskScan()` untuk mencatat check-in/out bergantian lewat NIP atau email pegawai pada anjungan bersama dengan melewati ikatan perangkat pribadi (`skipDeviceBinding: true`) dan tetap mencatat metode `qr_kiosk`.
+    - Mengarahkan browser tak terotorisasi pada `/kiosk/display` otomatis ke `/kiosk/pair` sembari menghapus cookie kedaluwarsa (request JSON tetap merespons `401`).
+- **Frontend React Admin & Anjungan Fullscreen (`resources/js/pages/tenant/kiosk/index.tsx`, `pair.tsx`, `display.tsx`, `resources/js/app.tsx`, `resources/js/lib/rbac-icons.ts`):**
+    - Panel Admin (`index.tsx`): daftar perangkat kiosk, ringkasan status, dialog tambah/edit perangkat (interval rotasi `15–30` detik & unit), modal kode pairing 6 digit dengan salin cepat, indikator heartbeat (`Online`/`Idle`/`Belum aktif`), serta konfirmasi cabut akses (_revoke_).
+    - Layar Pairing (`pair.tsx`) & Layar Anjungan Fullscreen (`display.tsx`) tanpa sidebar: branding white-label instansi, input kode 6 digit, QR TOTP dinamis + progress bar hitung mundur rotasi otomatis, tombol layar penuh, serta panel pemindaian bergantian (Otomatis / Check-In / Check-Out) dengan riwayat sesi anjungan.
+- **Menu Seeder & Feature Tests (`database/seeders/TenantMenuSeeder.php`, `tests/Feature/Kiosk/KioskManagementAndDisplayTest.php`):** Menambahkan menu `Mode Kiosk` (`/kiosk`, izin `kiosk.manage`) di bawah grup `Pengaturan` serta menguji proteksi permission, CRUD perangkat, pairing layar, tampilan SVG QR, dan pemindaian bergantian.
+
+#### Ditambah — Langkah 10.2: Dynamic TOTP QR Generator & Validator
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **185 passed (2090 assertions)** (`51.46 detik`); `./vendor/bin/phpstan analyse` & `./vendor/bin/pint --test` (berkas Langkah 10.2) -> **0 error**; `npm run build` (`vp build`) -> **2406 modul (0 error)**; `npx tsc --noEmit` -> **0 error**.
+
+- **OOP Service TOTP QR (`app/Services/Kiosk/KioskQrService.php`):**
+    - `generateQrToken()` menghasilkan payload QR TOTP dinamis (`PKR1.{device_id}.{window}.{8-digit-HMAC-SHA256}`) berbasis `totp_secret` & jendela waktu `rotation_seconds` (`15–30` detik, default `20` detik) lengkap dengan `remaining_seconds` hitung mundur dan `expires_at`.
+    - `validateQrToken()` / `validateQrTokenForDevice()` memvalidasi format payload, status aktif perangkat kiosk, toleransi _clock drift_ `±1` jendela waktu, serta kesesuaian HMAC-SHA256 secara _constant-time_ (`hash_equals`) untuk menolak QR kedaluwarsa/screenshot maupun payload yang dimodifikasi.
+- **Thin Controller & Route Kiosk 1-Level (`app/Http/Controllers/Tenant/Kiosk/KioskQrController.php`, `routes/tenant/kiosk.php`):** Menambahkan endpoint `GET /kiosk/qr-token` (`tenant.kiosk.qr-token`) berproteksi middleware `kiosk.token:kiosk.qr.display` dengan header `Cache-Control: no-store, no-cache, must-revalidate, max-age=0`.
+- **Integrasi Presensi `qr_kiosk` (`app/Http/Requests/Tenant/Attendance/AttendanceCaptureRequest.php`, `app/Services/Attendance/AttendanceCheckInService.php`):** Menerima parameter `kiosk_qr_token`, memvalidasinya lewat `KioskQrService` saat metode `qr_kiosk` dipilih pada `checkIn()` maupun `checkOut()`, mencatat `check_in_method`/`check_out_method = 'qr_kiosk'`, dan menyimpan metadata perangkat kiosk terverifikasi ke `integrity_flags['kiosk']`.
+- **Unit & Feature Tests (`tests/Unit/Kiosk/KioskQrServiceTest.php`, `tests/Feature/Kiosk/KioskQrAttendanceTest.php`):** Menguji rotasi token per jendela waktu, akurasi hitung mundur `remaining_seconds`, toleransi `±1` window, penolakan token kedaluwarsa/palsu/malformed, otorisasi `GET /kiosk/qr-token`, serta pencatatan check-in & check-out metode `qr_kiosk`.
+
 #### Ditambah — Langkah 10.1: Migrasi & Pairing Perangkat Kiosk (`kiosk_*`)
 
 **Verifikasi:** `php artisan test --parallel --processes=4` -> **181 passed (2042 assertions)** (`145.74 detik`); `docker exec presentify-app php artisan tenants:migrate --force` -> **2 tenant termigrasi**; `./vendor/bin/phpstan analyse` & `./vendor/bin/pint --test` (berkas Langkah 10.1) -> **0 error**; `npx tsc --noEmit` -> **0 error**; `npm run build` (`vp build`) -> **2406 modul (0 error)**.
@@ -18,7 +45,7 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 - **OOP Service Pairing (`app/Services/Kiosk/KioskPairingService.php`):**
     - `createDevice()` mendaftarkan anjungan dengan validasi interval rotasi QR (`15–30` detik) & pembuatan `totp_secret` kriptografis.
     - `generatePairingCode()` menghasilkan kode pairing 6 digit acak tersimpan sebagai hash SHA-256 dengan TTL `10` menit serta menginvalidasi kode aktif sebelumnya milik perangkat yang sama.
-    - `claimPairingCode()` menukar kode 6 digit valid secara atomik (`lockForUpdate`) menjadi *scoped kiosk token* (`ksk_*`) ter-hash SHA-256 berizin terbatas `['kiosk.qr.display', 'kiosk.scan']`, serta menolak kode kedaluwarsa, terpakai, atau perangkat nonaktif.
+    - `claimPairingCode()` menukar kode 6 digit valid secara atomik (`lockForUpdate`) menjadi _scoped kiosk token_ (`ksk_*`) ter-hash SHA-256 berizin terbatas `['kiosk.qr.display', 'kiosk.scan']`, serta menolak kode kedaluwarsa, terpakai, atau perangkat nonaktif.
     - `authenticateToken()` memverifikasi token kiosk aktif dengan pembaruan `last_heartbeat_at` ter-throttle (`30` detik) dan `revokeDevice()` mencabut token serta kode pairing aktif secara langsung.
 - **Middleware Scoped Token (`app/Http/Middleware/Tenant/EnsureValidKioskToken.php`, `bootstrap/app.php`):** Mendaftarkan alias middleware `kiosk.token` yang membaca token dari `Authorization: Bearer`, header `X-Kiosk-Token`, atau cookie `kiosk_token`, mengembalikan `401` bila token tidak valid/dicabut, dan `403` bila route meminta scope di luar `kiosk.qr.display` & `kiosk.scan`.
 - **Feature Tests (`tests/Feature/Kiosk/KioskPairingTest.php`):** Menguji pembuatan kode pairing 6 digit ber-TTL 10 menit, invalidasi kode lama, klaim kode valid menjadi token SHA-256, penolakan kode kedaluwarsa/terpakai/malformed, pembatasan scope middleware `kiosk.token`, serta pencabutan akses perangkat.

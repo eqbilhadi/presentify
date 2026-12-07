@@ -23,6 +23,7 @@ return [
     'central_domains' => [
         'presentify.test',
         'app.presentify.test',
+        '192.168.1.14',
         '127.0.0.1',
         'localhost',
     ],

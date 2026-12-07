@@ -8,6 +8,8 @@ use App\Models\KioskDevice;
 use App\Services\Kiosk\KioskPairingService;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cookie;
+use Illuminate\Support\Facades\Route;
 use Symfony\Component\HttpFoundation\Response;
 
 class EnsureValidKioskToken
@@ -29,17 +31,13 @@ class EnsureValidKioskToken
         $plainToken = $this->extractToken($request);
 
         if ($plainToken === null) {
-            return response()->json([
-                'message' => 'Token perangkat kiosk diperlukan.',
-            ], Response::HTTP_UNAUTHORIZED);
+            return $this->unauthorizedResponse($request, 'Token perangkat kiosk diperlukan.');
         }
 
         $device = $this->pairingService->authenticateToken($plainToken);
 
         if (! $device instanceof KioskDevice) {
-            return response()->json([
-                'message' => 'Token perangkat kiosk tidak valid atau telah dicabut.',
-            ], Response::HTTP_UNAUTHORIZED);
+            return $this->unauthorizedResponse($request, 'Token perangkat kiosk tidak valid atau telah dicabut.');
         }
 
         $grantedScopes = KioskDevice::ALLOWED_SCOPES;
@@ -56,6 +54,19 @@ class EnsureValidKioskToken
         $request->attributes->set(self::REQUEST_SCOPES_ATTRIBUTE, $grantedScopes);
 
         return $next($request);
+    }
+
+    private function unauthorizedResponse(Request $request, string $message): Response
+    {
+        if (! $request->expectsJson() && Route::has('tenant.kiosk.pair')) {
+            return redirect()
+                ->route('tenant.kiosk.pair')
+                ->withCookie(Cookie::forget(self::TOKEN_COOKIE));
+        }
+
+        return response()->json([
+            'message' => $message,
+        ], Response::HTTP_UNAUTHORIZED);
     }
 
     private function extractToken(Request $request): ?string
