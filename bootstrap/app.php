@@ -4,6 +4,7 @@ use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\InitializeTenancyBySubdomainIfApplicable;
 use App\Http\Middleware\PreventAccessFromTenantDomains;
+use App\Http\Middleware\Tenant\EnsureValidKioskToken;
 use App\Http\Middleware\Universal\EnsureKnownDomain;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
@@ -57,6 +58,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'role' => RoleMiddleware::class,
             'permission' => PermissionMiddleware::class,
             'role_or_permission' => RoleOrPermissionMiddleware::class,
+            'kiosk.token' => EnsureValidKioskToken::class,
         ]);
 
         $middleware->web(append: [

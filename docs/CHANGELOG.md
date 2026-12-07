@@ -8,6 +8,21 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ### 2026-12-07
 
+#### Ditambah — Langkah 10.1: Migrasi & Pairing Perangkat Kiosk (`kiosk_*`)
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **181 passed (2042 assertions)** (`145.74 detik`); `docker exec presentify-app php artisan tenants:migrate --force` -> **2 tenant termigrasi**; `./vendor/bin/phpstan analyse` & `./vendor/bin/pint --test` (berkas Langkah 10.1) -> **0 error**; `npx tsc --noEmit` -> **0 error**; `npm run build` (`vp build`) -> **2406 modul (0 error)**.
+
+- **Migrasi & Model Tenant DB (`database/migrations/tenant/2026_12_07_000001_create_kiosk_tables.php`, `app/Models/KioskDevice.php`, `app/Models/KioskPairingCode.php`):**
+    - Membuat tabel `kiosk_devices` (`id` ULID, `name`, `unit_id`, `token_hash` SHA-256 unique, `totp_secret`, `rotation_seconds` default `20`, `is_active`, `paired_at`, `last_heartbeat_at`) dan `kiosk_pairing_codes` (`code_hash` SHA-256 unique, `kiosk_device_id`, `expires_at`, `used_at`, `created_by_member_id`).
+    - Menambahkan redaksi otomatis `totp_secret` & `code_hash` serta label entitas `KioskDevice` di `app/Services/Audit/AuditTrailService.php`.
+- **OOP Service Pairing (`app/Services/Kiosk/KioskPairingService.php`):**
+    - `createDevice()` mendaftarkan anjungan dengan validasi interval rotasi QR (`15–30` detik) & pembuatan `totp_secret` kriptografis.
+    - `generatePairingCode()` menghasilkan kode pairing 6 digit acak tersimpan sebagai hash SHA-256 dengan TTL `10` menit serta menginvalidasi kode aktif sebelumnya milik perangkat yang sama.
+    - `claimPairingCode()` menukar kode 6 digit valid secara atomik (`lockForUpdate`) menjadi *scoped kiosk token* (`ksk_*`) ter-hash SHA-256 berizin terbatas `['kiosk.qr.display', 'kiosk.scan']`, serta menolak kode kedaluwarsa, terpakai, atau perangkat nonaktif.
+    - `authenticateToken()` memverifikasi token kiosk aktif dengan pembaruan `last_heartbeat_at` ter-throttle (`30` detik) dan `revokeDevice()` mencabut token serta kode pairing aktif secara langsung.
+- **Middleware Scoped Token (`app/Http/Middleware/Tenant/EnsureValidKioskToken.php`, `bootstrap/app.php`):** Mendaftarkan alias middleware `kiosk.token` yang membaca token dari `Authorization: Bearer`, header `X-Kiosk-Token`, atau cookie `kiosk_token`, mengembalikan `401` bila token tidak valid/dicabut, dan `403` bila route meminta scope di luar `kiosk.qr.display` & `kiosk.scan`.
+- **Feature Tests (`tests/Feature/Kiosk/KioskPairingTest.php`):** Menguji pembuatan kode pairing 6 digit ber-TTL 10 menit, invalidasi kode lama, klaim kode valid menjadi token SHA-256, penolakan kode kedaluwarsa/terpakai/malformed, pembatasan scope middleware `kiosk.token`, serta pencabutan akses perangkat.
+
 #### Ditambah — Langkah 9.3: Auto-Sync Manager & UI Status Antrean Offline (Selesai Milestone 9)
 
 **Verifikasi:** `php artisan test --parallel --processes=4` -> **178 passed (2011 assertions)** (`55.23 detik`); `npm run build` (`vp build`) -> **2406 modul (0 error)**; `npx tsc --noEmit` -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (114 file)**; tidak ada berkas PHP yang diubah (`./vendor/bin/phpstan analyse` & `./vendor/bin/pint --test` hanya menandai temuan pra-eksisting di modul `Auth\Otp*` dan pengujian `Auth`/`Dashboard`/`Settings` di luar Langkah 9.3).

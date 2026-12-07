@@ -9,6 +9,7 @@ use App\Models\Attendance;
 use App\Models\AttendancePolicy;
 use App\Models\AuditTrail;
 use App\Models\Delegation;
+use App\Models\KioskDevice;
 use App\Models\LeaveRequest;
 use App\Models\LocationAnomaly;
 use App\Models\Member;
@@ -33,6 +34,8 @@ class AuditTrailService
         'two_factor_recovery_codes',
         'remember_token',
         'token_hash',
+        'totp_secret',
+        'code_hash',
         'device_fingerprint',
     ];
 
@@ -41,6 +44,7 @@ class AuditTrailService
         Unit::class => 'Unit Kerja',
         Member::class => 'Pegawai',
         MemberDevice::class => 'Perangkat Pegawai',
+        KioskDevice::class => 'Perangkat Kiosk',
         Delegation::class => 'Delegasi Wewenang',
         AttendancePolicy::class => 'Kebijakan Presensi',
         Attendance::class => 'Kehadiran',

@@ -115,7 +115,7 @@ Fokus: Memastikan pegawai di area minim sinyal tetap bisa melakukan presensi sec
 
 Fokus: Menyediakan perangkat lobi bersama dengan otorisasi aman dan QR Code dinamis anti-titip-absen.
 
-- [ ] **Langkah 10.1: Migrasi & Pairing Perangkat Kiosk (`kiosk_*`)**
+- [x] **Langkah 10.1: Migrasi & Pairing Perangkat Kiosk (`kiosk_*`)**
     - Migrasi Tenant DB: `kiosk_devices` (`id` ULID, `name`, `unit_id`, `token_hash`, `totp_secret`, `rotation_seconds`, `is_active`, `paired_at`, `last_heartbeat_at`) dan `kiosk_pairing_codes` (`code_hash`, `kiosk_device_id`, `expires_at`, `used_at`, `created_by_member_id`).
     - Model Eloquent: `KioskDevice` (`protected $table = 'kiosk_devices';`) & `KioskPairingCode` (`protected $table = 'kiosk_pairing_codes';`).
     - OOP Service: `App\Services\Kiosk\KioskPairingService` (generate 6-digit pairing code ber-TTL 10 menit, tukar kode menjadi _scoped kiosk token_ ter-hash SHA-256, middleware autentikasi `EnsureValidKioskToken` yang membatasi akses hanya ke izin `kiosk.qr.display` & `kiosk.scan`).
