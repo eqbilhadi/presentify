@@ -9,6 +9,7 @@
 /storage/*.key
 /storage/pail
 /storage/tenant*
+/storage/framework/testing/*.sqlite*
 /resources/js/actions
 /resources/js/routes
 /resources/js/wayfinder

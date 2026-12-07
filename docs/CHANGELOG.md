@@ -6,6 +6,24 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ## [Unreleased] — Fase 2: Smart Integrity, Offline-First & Mode Kiosk
 
+### 2026-12-07
+
+#### Dioptimalkan — Template SQLite Tenant & Eksekusi Paralel untuk Suite Pengujian
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **177 passed (1997 assertions)** dalam **`88.88 detik`** (~1,5 menit, turun dari `1593.36 detik` / ~26,5 menit); `./vendor/bin/phpstan analyse` & `./vendor/bin/pint` -> **0 error**.
+
+- **Provisioning Template SQLite Testing (`app/Tenancy/ProvisionTenantDatabase.php`, `app/Providers/TenancyServiceProvider.php`, `.gitignore`):** Saat `APP_ENV=testing` dan koneksi central memakai `sqlite`, migrasi dan seeding tenant hanya dijalankan sekali per worker (`ParallelTesting::token()`) berdasarkan hash konten migrasi & seeder tenant, lalu disimpan ke `storage/framework/testing/tenant_tpl_*.sqlite` untuk disalin instan pada pembuatan tenant berikutnya (non-testing tetap menjalankan `CreateDatabase`, `MigrateDatabase`, dan `SeedDatabase` standar).
+
+#### Ditambah — Langkah 9.1: HMAC Payload Signing & Backend Batch Offline Sync
+
+**Verifikasi:** `php artisan test` -> **177 passed (1997 assertions)**; `npm run build` (`vp build`) -> **2402 modul (0 error)**; `npx tsc --noEmit` -> **0 error**; `./vendor/bin/phpstan analyse` & `./vendor/bin/pint` (berkas Langkah 9.1) -> **0 error**.
+
+- **OOP Service `OfflineAttendanceSyncService` (`app/Services/Attendance/OfflineAttendanceSyncService.php`, `AttendanceCheckInService.php`):**
+  - `issueSigningToken()` menerbitkan secret HMAC-SHA256 terikat `(tenant_id, user_id, member_id)` beserta batas umur offline (`72` jam) dan toleransi clock-skew ke depan (`5` menit).
+  - `syncBatch()` mengurutkan item kronologis berdasarkan `client_recorded_at`, menjamin idempotency lewat `client_uuid` (`check_in`) maupun `integrity_flags['offline_sync']['check_out_client_uuid']` (`check_out`), memverifikasi tanda tangan HMAC-SHA256 (`client_uuid|member_id|action|client_recorded_at|lat|lng|device_fingerprint`), menolak payload kedaluwarsa/clock-skew berlebih/dimodifikasi, mendekode `photo_base64` opsional, dan menyimpannya via `AttendanceCheckInService` (`is_offline_sync = true`, `offline_payload_signature`, evaluasi jadwal via `PolicyEvaluatorService`, serta validasi lokasi/device via `LocationIntegrityService` & `DeviceBindingService`).
+- **FormRequest, Thin Controller & Routes (`app/Http/Requests/Tenant/Attendance/OfflineSyncBatchRequest.php`, `app/Http/Controllers/Tenant/Attendance/OfflineSyncController.php`, `routes/tenant/attendance.php`):** Menambahkan endpoint `GET /attendance/offline-token` (`tenant.attendance.offline-token`) dan `POST /attendance/offline-sync` (`tenant.attendance.offline-sync`) berproteksi `permission:attendances.create`.
+- **Feature Tests (`tests/Feature/Attendance/OfflineSyncTest.php`):** Menguji isolasi domain & permission token/sync, sinkronisasi batch offline berurutan + swafoto base64, idempotency duplikat `client_uuid`, penolakan HMAC yang dimodifikasi jam/koordinatnya atau lintas user, serta batas umur 72 jam dan clock-skew 5 menit.
+
 ### 2026-12-02
 
 #### Ditambah — Langkah 8.3: Admin Reset Device & Attendance Override UI (Selesai Milestone 8)

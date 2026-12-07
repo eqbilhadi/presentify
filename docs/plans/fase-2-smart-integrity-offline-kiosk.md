@@ -93,7 +93,7 @@ Fokus: Mencegah _fake GPS_, absen luar radius, dan titip absen melalui penguncia
 
 Fokus: Memastikan pegawai di area minim sinyal tetap bisa melakukan presensi secara aman dan tersinkronisasi otomatis.
 
-- [ ] **Langkah 9.1: HMAC Payload Signing & Backend Batch Offline Sync**
+- [x] **Langkah 9.1: HMAC Payload Signing & Backend Batch Offline Sync**
     - OOP Service: `App\Services\Attendance\OfflineAttendanceSyncService`:
         - Endpoint penerbitan _per-session offline signing token/secret_ terikat user & tenant (`GET /attendance/offline-token`).
         - Validasi batch payload offline (`POST /attendance/offline-sync`): verifikasi tanda tangan HMAC-SHA256 (`client_uuid`, `member_id`, `action`, `client_recorded_at`, `lat`, `lng`, `device_fingerprint`), batas _clock-skew_ / umur maksimal offline (misal 72 jam), idempotency berbasis `client_uuid`, evaluasi via `PolicyEvaluatorService` + `LocationIntegrityService`, dan penyimpanan dengan `is_offline_sync = true`.

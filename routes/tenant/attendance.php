@@ -7,6 +7,7 @@ use App\Http\Controllers\Tenant\Attendance\AttendanceReportController;
 use App\Http\Controllers\Tenant\Attendance\CheckInController;
 use App\Http\Controllers\Tenant\Attendance\CustomFieldSchemaController;
 use App\Http\Controllers\Tenant\Attendance\LeaveRequestController;
+use App\Http\Controllers\Tenant\Attendance\OfflineSyncController;
 use App\Http\Controllers\Tenant\Attendance\PolicyController;
 use Illuminate\Support\Facades\Route;
 
@@ -26,6 +27,12 @@ Route::middleware(['auth', 'verified'])
         Route::post('/override', AttendanceOverrideController::class)
             ->middleware('permission:attendance.override')
             ->name('override');
+        Route::get('/offline-token', [OfflineSyncController::class, 'token'])
+            ->middleware('permission:attendances.create')
+            ->name('offline-token');
+        Route::post('/offline-sync', [OfflineSyncController::class, 'sync'])
+            ->middleware('permission:attendances.create')
+            ->name('offline-sync');
     });
 
 Route::middleware(['auth', 'verified'])

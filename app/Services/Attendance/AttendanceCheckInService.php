@@ -143,6 +143,8 @@ class AttendanceCheckInService
         ?CarbonInterface $at = null,
         ?User $actorUser = null,
         ?string $userAgent = null,
+        bool $isOfflineSync = false,
+        ?string $offlinePayloadSignature = null,
     ): Attendance {
         $this->ensureMemberIsActive($member);
 
@@ -253,6 +255,8 @@ class AttendanceCheckInService
                 $methodValidation,
                 $evaluation,
                 $actorUser,
+                $isOfflineSync,
+                $offlinePayloadSignature,
             ): Attendance {
                 $status = $evaluation['status'] === 'late'
                     ? Attendance::STATUS_LATE
@@ -288,8 +292,9 @@ class AttendanceCheckInService
                         'evaluation' => $this->extractEvaluationFlags($evaluation),
                         'anomalies' => $methodValidation['anomalies'],
                     ],
-                    'is_offline_sync' => false,
+                    'is_offline_sync' => $isOfflineSync,
                     'client_recorded_at' => $clientRecordedAt,
+                    'offline_payload_signature' => $offlinePayloadSignature,
                     'notes' => $notes,
                 ];
 
@@ -367,6 +372,8 @@ class AttendanceCheckInService
         ?CarbonInterface $at = null,
         ?User $actorUser = null,
         ?string $userAgent = null,
+        bool $isOfflineSync = false,
+        ?string $offlinePayloadSignature = null,
     ): Attendance {
         $this->ensureMemberIsActive($member);
 
@@ -398,6 +405,7 @@ class AttendanceCheckInService
         }
 
         $method = (string) ($payload['method'] ?? '');
+        $clientUuid = $this->normalizeNullableString($payload['client_uuid'] ?? null);
         $deviceFingerprint = $this->normalizeNullableString($payload['device_fingerprint'] ?? null);
         $deviceLabel = $this->normalizeNullableString($payload['device_label'] ?? null);
         $notes = $this->normalizeNullableString($payload['notes'] ?? null);
@@ -475,6 +483,9 @@ class AttendanceCheckInService
                 $earlyLeaveMinutes,
                 $nextStatus,
                 $actorUser,
+                $clientUuid,
+                $isOfflineSync,
+                $offlinePayloadSignature,
             ): Attendance {
                 $before = [
                     'check_out_at' => $attendance->check_out_at?->toIso8601String(),
@@ -511,6 +522,16 @@ class AttendanceCheckInService
                     $methodValidation['anomalies'],
                 )));
 
+                if ($isOfflineSync) {
+                    $existingOfflineSync = is_array($integrityFlags['offline_sync'] ?? null)
+                        ? $integrityFlags['offline_sync']
+                        : [];
+                    $integrityFlags['offline_sync'] = array_merge($existingOfflineSync, [
+                        'check_out_client_uuid' => $clientUuid,
+                        'check_out_signature' => $offlinePayloadSignature,
+                    ]);
+                }
+
                 $updates = [
                     'check_out_at' => $now,
                     'check_out_method' => $method,
@@ -522,6 +543,13 @@ class AttendanceCheckInService
                     'liveness_meta' => $mergedLiveness,
                     'integrity_flags' => $integrityFlags,
                 ];
+
+                if ($isOfflineSync) {
+                    $updates['is_offline_sync'] = true;
+                    if ($attendance->offline_payload_signature === null && $offlinePayloadSignature !== null) {
+                        $updates['offline_payload_signature'] = $offlinePayloadSignature;
+                    }
+                }
 
                 if ($attendance->device_fingerprint === null && $deviceFingerprint !== null) {
                     $updates['device_fingerprint'] = $deviceFingerprint;
