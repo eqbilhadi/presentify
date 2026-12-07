@@ -13,6 +13,7 @@ use App\Models\Role;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\Workflow;
+use App\Services\Attendance\AttendanceAbsenceService;
 use App\Services\Attendance\CustomFieldBuilderService;
 use App\Services\Attendance\PolicyManagementService;
 use App\Services\Organization\DelegationService;
@@ -32,6 +33,7 @@ class ApprovalExecutionService
         private readonly CustomFieldBuilderService $customFieldBuilderService,
         private readonly DelegationService $delegationService,
         private readonly UnitHierarchyService $unitHierarchyService,
+        private readonly AttendanceAbsenceService $attendanceAbsenceService,
     ) {}
 
     public function resolveActiveMemberForUser(User $user): Member
@@ -137,6 +139,7 @@ class ApprovalExecutionService
                     'current_step' => count($workflow->steps_json),
                     'decided_at' => $now,
                 ]);
+                $this->attendanceAbsenceService->syncApprovedLeaveRequest($leaveRequest->refresh());
             }
 
             return $leaveRequest->refresh()->load([
@@ -714,6 +717,8 @@ class ApprovalExecutionService
             'status' => LeaveRequest::STATUS_APPROVED,
             'decided_at' => $now,
         ]);
+
+        $this->attendanceAbsenceService->syncApprovedLeaveRequest($leaveRequest->refresh());
     }
 
     /**
