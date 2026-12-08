@@ -46,3 +46,6 @@ yarn-error.log
 /boost.json
 /opencode.json
 /opencode.jsonc
+/video-studio
+/output-video
+voiceover.mp3
