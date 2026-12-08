@@ -32,6 +32,8 @@ class Workflow extends Model
 
     public const TARGET_LEAVE_REQUEST = 'leave_request';
 
+    public const TARGET_OVERTIME_REQUEST = 'overtime_request';
+
     public const TARGET_ATTENDANCE_CORRECTION = 'attendance_correction';
 
     public const APPROVER_UNIT_LEADER = 'unit_leader';
@@ -45,6 +47,7 @@ class Workflow extends Model
     /** @var array<int, string> */
     public const TARGET_TYPES = [
         self::TARGET_LEAVE_REQUEST,
+        self::TARGET_OVERTIME_REQUEST,
         self::TARGET_ATTENDANCE_CORRECTION,
     ];
 

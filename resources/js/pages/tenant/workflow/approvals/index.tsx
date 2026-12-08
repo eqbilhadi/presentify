@@ -41,10 +41,10 @@ import type {
     ActiveDelegationSummary,
     ApprovalInboxItem,
     ApprovalInboxSummary,
+    ApprovalRequestType,
     ApprovalStepStatus,
     CurrentMemberContext,
     LeaveRequestStatus,
-    LeaveRequestType,
     LeaveRequestTypeOption,
 } from '@/types';
 
@@ -61,11 +61,12 @@ type Props = {
     };
 };
 
-const REQUEST_TYPE_LABELS: Record<LeaveRequestType, string> = {
+const REQUEST_TYPE_LABELS: Record<ApprovalRequestType, string> = {
     leave: 'Cuti',
     sick: 'Izin Sakit',
     official_travel: 'Dinas Luar',
     permit: 'Izin Penting',
+    overtime: 'Pengajuan Lembur',
 };
 
 const LEAVE_STATUS_CONFIG: Record<

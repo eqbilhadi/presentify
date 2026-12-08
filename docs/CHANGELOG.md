@@ -6,6 +6,19 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ## [Unreleased] — Fase 2: Smart Integrity, Offline-First & Mode Kiosk
 
+### 2026-12-08
+
+#### Ditambah — Modul Pengajuan & Persetujuan Lembur (`att_overtime_requests`)
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **189 passed (2209 assertions)** (`133.96 detik`); `docker exec presentify-app php artisan tenants:migrate --force` & `tenants:seed --class=TenantMenuSeeder --force` -> **2 tenant Docker termigrasi & terseeding**; `./vendor/bin/phpstan analyse` & `./vendor/bin/pint` (berkas modul Lembur) -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (121 file)**; `npx tsc --noEmit` -> **0 error**; `npm run build` (`vp build`) -> **2418 modul (0 error)**.
+
+- **Migrasi & Model (`database/migrations/tenant/2026_12_08_000001_create_att_overtime_requests_table.php`, `app/Models/OvertimeRequest.php`, `app/Models/Workflow.php`, `app/Services/Audit/AuditTrailService.php`):** Menambahkan tabel tenant `att_overtime_requests` (`overtime_date`, `start_time`, `end_time`, `duration_minutes`, `approved_minutes`, `overtime_type` [`workday` | `weekend` | `holiday`], `attendance_id`, `status`, `current_step`) serta target workflow baru `Workflow::TARGET_OVERTIME_REQUEST` (`overtime_request`).
+- **Workflow Approval Terpadu & Laporan (`app/Services/Workflow/ApprovalExecutionService.php`, `WorkflowDefinitionService.php`, `ApprovalInboxController.php`, `AttendanceReportService.php`):**
+    - `submitOvertimeRequest()`, `cancelOvertimeRequest()`, dan `getOvertimeWorkspaceData()` mendukung lintas tengah malam, validasi durasi (`15`–`720` menit), resolusi alur `overtime_request` (fallback ke `leave_request`), serta sinkronisasi otomatis lembur disetujui ke `att_attendances.integrity_flags['overtime_approval']`.
+    - Kotak **Persetujuan** (`/approvals`) kini menampilkan dan memproses pengajuan lembur secara terpadu (mendukung filter `request_type=overtime`, persetujuan berjenjang, dan delegasi Plt.).
+    - Menambahkan kolom kustom `Lembur (Menit)` (`overtime_minutes`) pada **Laporan Kehadiran Kustom** beserta ekspor CSV/PDF.
+- **Controller, Routes, Menu & UI React (`OvertimeRequestController.php`, `StoreOvertimeRequestRequest.php`, `routes/tenant/attendance.php`, `TenantMenuSeeder.php`, `resources/js/pages/tenant/attendance/overtime-requests/index.tsx`, `approvals/index.tsx`, `reports/index.tsx`):** Menambahkan menu `Pengajuan Lembur` (`/overtime-requests`, izin `overtimes.*`), dialog pengajuan dengan kalkulasi durasi real-time, pembatalan, serta feature test end-to-end (`tests/Feature/Attendance/OvertimeRequestTest.php`).
+
 ### 2026-12-07
 
 #### Ditambah — Langkah 10.3: UI Mode Kiosk Fullscreen & Panel Manajemen Kiosk Admin (Selesai Milestone 10 & Fase 2)

@@ -158,6 +158,12 @@ function renderCellValue(
                     {record.worked_minutes} menit
                 </span>
             );
+        case 'overtime_minutes':
+            return (
+                <span className="tabular-nums">
+                    {record.overtime_minutes ?? 0} menit
+                </span>
+            );
         case 'is_offline_sync':
             return record.is_offline_sync ? 'Ya' : 'Tidak';
         case 'notes':

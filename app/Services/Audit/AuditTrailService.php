@@ -15,6 +15,7 @@ use App\Models\LocationAnomaly;
 use App\Models\Member;
 use App\Models\MemberDevice;
 use App\Models\Menu;
+use App\Models\OvertimeRequest;
 use App\Models\Role;
 use App\Models\Unit;
 use App\Models\User;
@@ -51,6 +52,7 @@ class AuditTrailService
         LocationAnomaly::class => 'Anomali Lokasi',
         Workflow::class => 'Alur Persetujuan',
         LeaveRequest::class => 'Pengajuan Izin & Cuti',
+        OvertimeRequest::class => 'Pengajuan Lembur',
         Approval::class => 'Langkah Persetujuan',
         Role::class => 'Peran RBAC',
         Menu::class => 'Menu RBAC',

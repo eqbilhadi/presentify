@@ -8,6 +8,7 @@ use App\Http\Controllers\Tenant\Attendance\CheckInController;
 use App\Http\Controllers\Tenant\Attendance\CustomFieldSchemaController;
 use App\Http\Controllers\Tenant\Attendance\LeaveRequestController;
 use App\Http\Controllers\Tenant\Attendance\OfflineSyncController;
+use App\Http\Controllers\Tenant\Attendance\OvertimeRequestController;
 use App\Http\Controllers\Tenant\Attendance\PolicyController;
 use Illuminate\Support\Facades\Route;
 
@@ -82,6 +83,21 @@ Route::middleware(['auth', 'verified'])
             ->name('store');
         Route::patch('/{leaveRequest}/cancel', [LeaveRequestController::class, 'cancel'])
             ->middleware('permission:leaves.update')
+            ->name('cancel');
+    });
+
+Route::middleware(['auth', 'verified'])
+    ->prefix('overtime-requests')
+    ->name('tenant.overtime-requests.')
+    ->group(function (): void {
+        Route::get('/', [OvertimeRequestController::class, 'index'])
+            ->middleware('permission:overtimes.view')
+            ->name('index');
+        Route::post('/', [OvertimeRequestController::class, 'store'])
+            ->middleware('permission:overtimes.create')
+            ->name('store');
+        Route::patch('/{overtimeRequest}/cancel', [OvertimeRequestController::class, 'cancel'])
+            ->middleware('permission:overtimes.update')
             ->name('cancel');
     });
 

@@ -1,7 +1,10 @@
 import type { CustomFieldDefinition } from './attendance';
 import type { MemberRoleOption, MemberUnitRef } from './organization';
 
-export type WorkflowTargetType = 'leave_request' | 'attendance_correction';
+export type WorkflowTargetType =
+    | 'leave_request'
+    | 'overtime_request'
+    | 'attendance_correction';
 
 export type WorkflowApproverType =
     | 'unit_leader'
@@ -61,6 +64,46 @@ export type WorkflowApproverOption = {
 export type WorkflowRoleOption = MemberRoleOption;
 
 export type LeaveRequestType = 'leave' | 'sick' | 'official_travel' | 'permit';
+
+export type ApprovalRequestType = LeaveRequestType | 'overtime';
+
+export type OvertimeRequestType = 'workday' | 'weekend' | 'holiday';
+
+export type OvertimeTypeOption = {
+    value: OvertimeRequestType;
+    label: string;
+};
+
+export type OvertimeRequestItem = {
+    id: number;
+    overtime_date: string;
+    start_time: string;
+    end_time: string;
+    duration_minutes: number;
+    approved_minutes: number | null;
+    overtime_type: OvertimeRequestType;
+    reason: string;
+    status: LeaveRequestStatus;
+    current_step: number;
+    submitted_at: string | null;
+    decided_at: string | null;
+    member: {
+        id: number;
+        name: string;
+        nip: string | null;
+        position: string | null;
+    };
+    unit: MemberUnitRef | null;
+    workflow_name: string | null;
+    approvals: ApprovalTimelineStep[];
+};
+
+export type OvertimeWorkspaceSummary = {
+    total: number;
+    pending: number;
+    approved: number;
+    approved_minutes: number;
+};
 
 export type LeaveRequestStatus =
     | 'draft'
@@ -142,7 +185,11 @@ export type ApprovalInboxItem = {
     can_act: boolean;
     via_delegation: boolean;
     delegation_from_name: string | null;
-    leave_request: LeaveRequestItem;
+    approvable_kind?: 'leave' | 'overtime';
+    overtime_request?: OvertimeRequestItem;
+    leave_request: Omit<LeaveRequestItem, 'request_type'> & {
+        request_type: ApprovalRequestType;
+    };
 };
 
 export type ApprovalInboxSummary = {
@@ -168,7 +215,7 @@ export type LeaveWorkspaceSummary = {
 };
 
 export type LeaveRequestTypeOption = {
-    value: LeaveRequestType;
+    value: ApprovalRequestType;
     label: string;
 };
 

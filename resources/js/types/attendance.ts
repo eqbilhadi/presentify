@@ -165,6 +165,7 @@ export type AttendanceReportRecord = {
     late_minutes: number;
     early_leave_minutes: number;
     worked_minutes: number;
+    overtime_minutes?: number;
     fraud_score: number | null;
     is_offline_sync: boolean;
     is_overridden?: boolean;

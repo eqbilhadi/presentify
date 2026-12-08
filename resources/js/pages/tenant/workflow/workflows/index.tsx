@@ -95,6 +95,7 @@ type WorkflowFormState = {
 
 const TARGET_LABELS: Record<WorkflowTargetType, string> = {
     leave_request: 'Pengajuan Izin & Cuti',
+    overtime_request: 'Pengajuan Lembur',
     attendance_correction: 'Koreksi Presensi',
 };
 

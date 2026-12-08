@@ -32,6 +32,7 @@ class AttendanceReportService
         'late_minutes' => 'Telat (Menit)',
         'early_leave_minutes' => 'Pulang Cepat (Menit)',
         'worked_minutes' => 'Durasi Kerja (Menit)',
+        'overtime_minutes' => 'Lembur (Menit)',
         'is_offline_sync' => 'Sinkron Offline',
         'notes' => 'Catatan',
     ];
@@ -510,6 +511,7 @@ class AttendanceReportService
             'late_minutes' => $attendance->late_minutes,
             'early_leave_minutes' => $attendance->early_leave_minutes,
             'worked_minutes' => $attendance->worked_minutes,
+            'overtime_minutes' => $this->resolveOvertimeMinutes($attendance),
             'fraud_score' => $attendance->fraud_score,
             'is_offline_sync' => $attendance->is_offline_sync,
             'notes' => $attendance->notes,
@@ -568,5 +570,19 @@ class AttendanceReportService
         }
 
         return $columns;
+    }
+
+    private function resolveOvertimeMinutes(Attendance $attendance): int
+    {
+        $flags = is_array($attendance->integrity_flags) ? $attendance->integrity_flags : [];
+        $approvedOvertime = $flags['overtime_approval']['approved_minutes'] ?? null;
+
+        if (is_numeric($approvedOvertime)) {
+            return max(0, (int) $approvedOvertime);
+        }
+
+        $evaluatedOvertime = $flags['evaluation']['overtime_minutes'] ?? null;
+
+        return is_numeric($evaluatedOvertime) ? max(0, (int) $evaluatedOvertime) : 0;
     }
 }

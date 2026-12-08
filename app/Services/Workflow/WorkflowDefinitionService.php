@@ -169,6 +169,10 @@ class WorkflowDefinitionService
                     'label' => 'Pengajuan Izin & Cuti',
                 ],
                 [
+                    'value' => Workflow::TARGET_OVERTIME_REQUEST,
+                    'label' => 'Pengajuan Lembur',
+                ],
+                [
                     'value' => Workflow::TARGET_ATTENDANCE_CORRECTION,
                     'label' => 'Koreksi Presensi',
                 ],

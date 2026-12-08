@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Services\Workflow;
 
 use App\Models\Approval;
+use App\Models\Attendance;
 use App\Models\AttendancePolicy;
 use App\Models\Delegation;
 use App\Models\LeaveRequest;
 use App\Models\Member;
+use App\Models\OvertimeRequest;
 use App\Models\Role;
 use App\Models\Unit;
 use App\Models\User;
@@ -190,6 +192,278 @@ class ApprovalExecutionService
         });
     }
 
+    /**
+     * @param  array{
+     *     overtime_date: string,
+     *     start_time: string,
+     *     end_time: string,
+     *     overtime_type: string,
+     *     reason: string,
+     * }  $data
+     */
+    public function submitOvertimeRequest(Member $requester, array $data, ?CarbonInterface $at = null): OvertimeRequest
+    {
+        if (! $requester->is_active || $requester->status !== 'active') {
+            throw ValidationException::withMessages([
+                'member' => 'Hanya pegawai aktif yang dapat mengajukan lembur.',
+            ]);
+        }
+
+        $now = $at !== null ? CarbonImmutable::instance($at) : CarbonImmutable::now();
+        $overtimeDate = CarbonImmutable::parse($data['overtime_date'])->startOfDay();
+        $startTime = trim($data['start_time']);
+        $endTime = trim($data['end_time']);
+        $durationMinutes = $this->calculateOvertimeDurationMinutes($overtimeDate, $startTime, $endTime);
+
+        if ($durationMinutes < 15) {
+            throw ValidationException::withMessages([
+                'end_time' => 'Durasi lembur minimal 15 menit.',
+            ]);
+        }
+
+        if ($durationMinutes > 12 * 60) {
+            throw ValidationException::withMessages([
+                'end_time' => 'Durasi lembur maksimal 12 jam (720 menit) per pengajuan.',
+            ]);
+        }
+
+        $policy = $this->policyManagementService->resolvePolicyForMember($requester);
+        $workflow = $this->workflowDefinitionService->resolveWorkflowForMember(
+            $requester,
+            Workflow::TARGET_OVERTIME_REQUEST,
+        ) ?? $this->workflowDefinitionService->resolveWorkflowForMember(
+            $requester,
+            Workflow::TARGET_LEAVE_REQUEST,
+        );
+
+        if (! $workflow instanceof Workflow || $workflow->steps_json === []) {
+            throw ValidationException::withMessages([
+                'workflow' => 'Belum ada alur persetujuan aktif untuk pengajuan lembur di unit atau instansi Anda.',
+            ]);
+        }
+
+        $requester->loadMissing(['unit.parent']);
+
+        return DB::transaction(function () use (
+            $requester,
+            $policy,
+            $workflow,
+            $data,
+            $overtimeDate,
+            $startTime,
+            $endTime,
+            $durationMinutes,
+            $now,
+        ): OvertimeRequest {
+            /** @var OvertimeRequest $overtimeRequest */
+            $overtimeRequest = OvertimeRequest::query()->create([
+                'member_id' => $requester->id,
+                'unit_id' => $requester->unit_id,
+                'policy_id' => $policy?->id,
+                'workflow_id' => $workflow->id,
+                'overtime_date' => $overtimeDate->toDateString(),
+                'start_time' => $startTime,
+                'end_time' => $endTime,
+                'duration_minutes' => $durationMinutes,
+                'overtime_type' => (string) $data['overtime_type'],
+                'reason' => trim($data['reason']),
+                'status' => OvertimeRequest::STATUS_PENDING,
+                'current_step' => 1,
+                'submitted_at' => $now,
+            ]);
+
+            $this->createApprovalSteps($overtimeRequest, $requester, $workflow, $now);
+
+            $firstPending = $overtimeRequest->approvals()
+                ->where('status', Approval::STATUS_PENDING)
+                ->orderBy('step_order')
+                ->first();
+
+            if ($firstPending instanceof Approval) {
+                $overtimeRequest->update(['current_step' => $firstPending->step_order]);
+            } else {
+                $overtimeRequest->update([
+                    'status' => OvertimeRequest::STATUS_APPROVED,
+                    'approved_minutes' => $durationMinutes,
+                    'current_step' => count($workflow->steps_json),
+                    'decided_at' => $now,
+                ]);
+                $this->syncApprovedOvertimeToAttendance($overtimeRequest->refresh());
+            }
+
+            return $overtimeRequest->refresh()->load([
+                'member:id,name,nip,position,unit_id',
+                'unit:id,name,code',
+                'workflow:id,name,code,steps_json',
+                'approvals.assignedMember:id,name,nip,position',
+                'approvals.actedByMember:id,name,nip,position',
+                'approvals.delegation:id,from_member_id,to_member_id,unit_id',
+                'approvals.delegation.fromMember:id,name',
+                'approvals.approverRole:id,name',
+            ]);
+        });
+    }
+
+    public function cancelOvertimeRequest(Member $actor, OvertimeRequest $overtimeRequest, ?CarbonInterface $at = null): OvertimeRequest
+    {
+        if ($overtimeRequest->member_id !== $actor->id) {
+            throw ValidationException::withMessages([
+                'overtime_request' => 'Anda hanya dapat membatalkan pengajuan lembur milik Anda sendiri.',
+            ]);
+        }
+
+        if (! in_array($overtimeRequest->status, [OvertimeRequest::STATUS_PENDING, OvertimeRequest::STATUS_DRAFT], true)) {
+            throw ValidationException::withMessages([
+                'overtime_request' => 'Hanya pengajuan lembur berstatus menunggu yang dapat dibatalkan.',
+            ]);
+        }
+
+        $now = $at !== null ? CarbonImmutable::instance($at) : CarbonImmutable::now();
+
+        return DB::transaction(function () use ($overtimeRequest, $now): OvertimeRequest {
+            $overtimeRequest->approvals()
+                ->where('status', Approval::STATUS_PENDING)
+                ->update([
+                    'status' => Approval::STATUS_CANCELLED,
+                    'decision_notes' => 'Pengajuan lembur dibatalkan oleh pemohon.',
+                    'acted_at' => $now,
+                ]);
+
+            $overtimeRequest->update([
+                'status' => OvertimeRequest::STATUS_CANCELLED,
+                'decided_at' => $now,
+            ]);
+
+            return $overtimeRequest->refresh();
+        });
+    }
+
+    /**
+     * @return array{
+     *     current_member: array<string, mixed>|null,
+     *     overtime_requests: array<int, array<string, mixed>>,
+     *     summary: array{
+     *         total: int,
+     *         pending: int,
+     *         approved: int,
+     *         approved_minutes: int,
+     *     },
+     *     resolved_workflow: array<string, mixed>|null,
+     *     overtime_type_options: array<int, array{value: string, label: string}>,
+     * }
+     */
+    public function getOvertimeWorkspaceData(
+        ?Member $requester,
+        ?string $status = null,
+        ?string $search = null,
+    ): array {
+        if (! $requester instanceof Member) {
+            return [
+                'current_member' => null,
+                'overtime_requests' => [],
+                'summary' => [
+                    'total' => 0,
+                    'pending' => 0,
+                    'approved' => 0,
+                    'approved_minutes' => 0,
+                ],
+                'resolved_workflow' => null,
+                'overtime_type_options' => $this->overtimeTypeOptions(),
+            ];
+        }
+
+        $requester->loadMissing('unit:id,name,code');
+
+        $allRequests = OvertimeRequest::query()
+            ->where('member_id', $requester->id)
+            ->with([
+                'member:id,name,nip,position,unit_id',
+                'unit:id,name,code',
+                'workflow:id,name,code,steps_json',
+                'approvals.assignedMember:id,name,nip,position',
+                'approvals.actedByMember:id,name,nip,position',
+                'approvals.delegation:id,from_member_id,to_member_id,unit_id',
+                'approvals.delegation.fromMember:id,name',
+                'approvals.approverRole:id,name',
+            ])
+            ->orderByDesc('overtime_date')
+            ->orderByDesc('id')
+            ->get();
+
+        $total = $allRequests->count();
+        $pending = $allRequests->where('status', OvertimeRequest::STATUS_PENDING)->count();
+        $approvedCollection = $allRequests->where('status', OvertimeRequest::STATUS_APPROVED);
+        $approved = $approvedCollection->count();
+        $approvedMinutes = (int) $approvedCollection->sum(
+            static fn (OvertimeRequest $item): int => $item->approved_minutes ?? $item->duration_minutes,
+        );
+
+        $filtered = $allRequests;
+
+        if ($status !== null && $status !== 'all') {
+            $filtered = $filtered->where('status', $status);
+        }
+
+        if ($search !== null && trim($search) !== '') {
+            $term = strtolower(trim($search));
+            $filtered = $filtered->filter(static function (OvertimeRequest $item) use ($term): bool {
+                $reason = strtolower($item->reason);
+                $type = strtolower($item->overtime_type);
+                $dateStr = $item->overtime_date->toDateString();
+
+                return str_contains($reason, $term)
+                    || str_contains($type, $term)
+                    || str_contains($dateStr, $term);
+            });
+        }
+
+        $workflow = $this->workflowDefinitionService->resolveWorkflowForMember(
+            $requester,
+            Workflow::TARGET_OVERTIME_REQUEST,
+        ) ?? $this->workflowDefinitionService->resolveWorkflowForMember(
+            $requester,
+            Workflow::TARGET_LEAVE_REQUEST,
+        );
+
+        $roleNames = Role::query()->pluck('name', 'id')->all();
+
+        return [
+            'current_member' => [
+                'id' => $requester->id,
+                'name' => $requester->name,
+                'nip' => $requester->nip,
+                'position' => $requester->position,
+                'unit_name' => $requester->unit?->name,
+            ],
+            'overtime_requests' => $filtered->values()->map(
+                fn (OvertimeRequest $item): array => $this->formatOvertimeRequest($item),
+            )->all(),
+            'summary' => [
+                'total' => $total,
+                'pending' => $pending,
+                'approved' => $approved,
+                'approved_minutes' => $approvedMinutes,
+            ],
+            'resolved_workflow' => $workflow instanceof Workflow ? [
+                'id' => $workflow->id,
+                'name' => $workflow->name,
+                'code' => $workflow->code,
+                'steps' => array_map(static function (array $step) use ($roleNames): array {
+                    $roleId = is_string($step['approver_role_id'] ?? null) ? $step['approver_role_id'] : null;
+
+                    return [
+                        'step' => (int) ($step['step'] ?? 1),
+                        'name' => (string) ($step['name'] ?? ''),
+                        'approver_type' => (string) ($step['approver_type'] ?? Workflow::APPROVER_UNIT_LEADER),
+                        'approver_role_name' => $roleId !== null ? ($roleNames[$roleId] ?? null) : null,
+                        'allow_delegation' => (bool) ($step['allow_delegation'] ?? true),
+                    ];
+                }, $workflow->steps_json),
+            ] : null,
+            'overtime_type_options' => $this->overtimeTypeOptions(),
+        ];
+    }
+
     public function processDecision(
         Member $actor,
         Approval $approval,
@@ -238,6 +512,8 @@ class ApprovalExecutionService
 
             if ($approvable instanceof LeaveRequest) {
                 $this->advanceLeaveRequestAfterDecision($approvable, $freshApproval, $action, $now);
+            } elseif ($approvable instanceof OvertimeRequest) {
+                $this->advanceOvertimeRequestAfterDecision($approvable, $freshApproval, $action, $now);
             }
 
             return $freshApproval->refresh()->load([
@@ -274,7 +550,7 @@ class ApprovalExecutionService
         $approval->loadMissing(['workflow', 'approvable']);
         $approvable = $approval->approvable;
 
-        if ($approvable instanceof LeaveRequest) {
+        if ($approvable instanceof LeaveRequest || $approvable instanceof OvertimeRequest) {
             if ($approvable->status !== LeaveRequest::STATUS_PENDING) {
                 return $this->deny('Pengajuan ini sudah tidak berstatus menunggu keputusan.');
             }
@@ -338,7 +614,7 @@ class ApprovalExecutionService
 
         $pendingCandidates = Approval::query()
             ->where('status', Approval::STATUS_PENDING)
-            ->where('approvable_type', LeaveRequest::class)
+            ->whereIn('approvable_type', [LeaveRequest::class, OvertimeRequest::class])
             ->with($this->approvalInboxRelations())
             ->orderBy('created_at')
             ->get();
@@ -369,7 +645,7 @@ class ApprovalExecutionService
         $historyApprovals = Approval::query()
             ->where('acted_by_member_id', $actor->id)
             ->whereIn('status', [Approval::STATUS_APPROVED, Approval::STATUS_REJECTED])
-            ->where('approvable_type', LeaveRequest::class)
+            ->whereIn('approvable_type', [LeaveRequest::class, OvertimeRequest::class])
             ->with($this->approvalInboxRelations())
             ->orderByDesc('acted_at')
             ->get();
@@ -617,7 +893,7 @@ class ApprovalExecutionService
     }
 
     private function createApprovalSteps(
-        LeaveRequest $leaveRequest,
+        LeaveRequest|OvertimeRequest $approvable,
         Member $requester,
         Workflow $workflow,
         CarbonImmutable $now,
@@ -658,8 +934,8 @@ class ApprovalExecutionService
 
             Approval::query()->create([
                 'workflow_id' => $workflow->id,
-                'approvable_type' => LeaveRequest::class,
-                'approvable_id' => $leaveRequest->id,
+                'approvable_type' => $approvable::class,
+                'approvable_id' => $approvable->id,
                 'step_order' => $stepOrder,
                 'step_name' => $stepName,
                 'approver_type' => $approverType,
@@ -670,6 +946,108 @@ class ApprovalExecutionService
                 'acted_at' => $skipReason !== null ? $now : null,
             ]);
         }
+    }
+
+    private function advanceOvertimeRequestAfterDecision(
+        OvertimeRequest $overtimeRequest,
+        Approval $decidedApproval,
+        string $action,
+        CarbonImmutable $now,
+    ): void {
+        if ($action === 'reject') {
+            Approval::query()
+                ->where('approvable_type', OvertimeRequest::class)
+                ->where('approvable_id', $overtimeRequest->id)
+                ->where('step_order', '>', $decidedApproval->step_order)
+                ->where('status', Approval::STATUS_PENDING)
+                ->update([
+                    'status' => Approval::STATUS_CANCELLED,
+                    'decision_notes' => 'Dibatalkan otomatis karena pengajuan lembur ditolak pada langkah sebelumnya.',
+                    'acted_at' => $now,
+                ]);
+
+            $overtimeRequest->update([
+                'status' => OvertimeRequest::STATUS_REJECTED,
+                'decided_at' => $now,
+            ]);
+
+            return;
+        }
+
+        $nextPending = Approval::query()
+            ->where('approvable_type', OvertimeRequest::class)
+            ->where('approvable_id', $overtimeRequest->id)
+            ->where('status', Approval::STATUS_PENDING)
+            ->orderBy('step_order')
+            ->first();
+
+        if ($nextPending instanceof Approval) {
+            $overtimeRequest->update([
+                'current_step' => $nextPending->step_order,
+            ]);
+
+            return;
+        }
+
+        $overtimeRequest->update([
+            'status' => OvertimeRequest::STATUS_APPROVED,
+            'approved_minutes' => $overtimeRequest->duration_minutes,
+            'decided_at' => $now,
+        ]);
+
+        $this->syncApprovedOvertimeToAttendance($overtimeRequest->refresh());
+    }
+
+    private function syncApprovedOvertimeToAttendance(OvertimeRequest $overtimeRequest): void
+    {
+        if ($overtimeRequest->status !== OvertimeRequest::STATUS_APPROVED) {
+            return;
+        }
+
+        $dateString = $overtimeRequest->overtime_date->toDateString();
+
+        $attendance = Attendance::query()
+            ->where('member_id', $overtimeRequest->member_id)
+            ->whereDate('attendance_date', $dateString)
+            ->first();
+
+        if (! $attendance instanceof Attendance) {
+            return;
+        }
+
+        $flags = is_array($attendance->integrity_flags) ? $attendance->integrity_flags : [];
+        $flags['overtime_approval'] = [
+            'overtime_request_id' => $overtimeRequest->id,
+            'approved_minutes' => $overtimeRequest->approved_minutes ?? $overtimeRequest->duration_minutes,
+            'start_time' => $overtimeRequest->start_time,
+            'end_time' => $overtimeRequest->end_time,
+            'overtime_type' => $overtimeRequest->overtime_type,
+        ];
+
+        Attendance::withoutAuditing(function () use ($attendance, $flags): void {
+            $attendance->update([
+                'integrity_flags' => $flags,
+            ]);
+        });
+
+        if ($overtimeRequest->attendance_id !== $attendance->id) {
+            $overtimeRequest->update(['attendance_id' => $attendance->id]);
+        }
+    }
+
+    private function calculateOvertimeDurationMinutes(
+        CarbonImmutable $date,
+        string $startTime,
+        string $endTime,
+    ): int {
+        $start = CarbonImmutable::parse("{$date->toDateString()} {$startTime}");
+        $end = CarbonImmutable::parse("{$date->toDateString()} {$endTime}");
+
+        if ($end->lessThanOrEqualTo($start)) {
+            $end = $end->addDay();
+        }
+
+        return max(0, (int) $start->diffInMinutes($end));
     }
 
     private function advanceLeaveRequestAfterDecision(
@@ -1083,6 +1461,16 @@ class ApprovalExecutionService
                 'approvals.delegation.fromMember:id,name',
                 'approvals.approverRole:id,name',
             ],
+            OvertimeRequest::class => [
+                'member:id,name,nip,position,unit_id',
+                'unit:id,name,code',
+                'workflow:id,name,code,steps_json',
+                'approvals.assignedMember:id,name,nip,position',
+                'approvals.actedByMember:id,name,nip,position',
+                'approvals.delegation:id,from_member_id,to_member_id,unit_id',
+                'approvals.delegation.fromMember:id,name',
+                'approvals.approverRole:id,name',
+            ],
         ]);
     }
 
@@ -1095,8 +1483,53 @@ class ApprovalExecutionService
         ?Delegation $delegation,
         bool $canAct,
     ): array {
+        $approvable = $approval->approvable;
+
+        if ($approvable instanceof OvertimeRequest) {
+            $formattedOvertime = $this->formatOvertimeRequest($approvable);
+            $hours = intdiv($approvable->duration_minutes, 60);
+            $mins = $approvable->duration_minutes % 60;
+            $durationLabel = $hours > 0
+                ? ($mins > 0 ? "{$hours} jam {$mins} mnt" : "{$hours} jam")
+                : "{$mins} menit";
+
+            return [
+                'id' => $approval->id,
+                'step_order' => $approval->step_order,
+                'total_steps' => max(1, $approvable->approvals->count()),
+                'step_name' => $approval->step_name,
+                'approver_type' => $approval->approver_type,
+                'status' => $approval->status,
+                'decision_notes' => $approval->decision_notes,
+                'acted_at' => $approval->acted_at?->toIso8601String(),
+                'can_act' => $canAct,
+                'via_delegation' => $viaDelegation,
+                'delegation_from_name' => $delegation instanceof Delegation ? $delegation->fromMember->name : null,
+                'approvable_kind' => 'overtime',
+                'overtime_request' => $formattedOvertime,
+                'leave_request' => [
+                    'id' => $approvable->id,
+                    'request_type' => 'overtime',
+                    'start_date' => $approvable->overtime_date->toDateString(),
+                    'end_date' => $approvable->overtime_date->toDateString(),
+                    'total_days' => 1,
+                    'reason' => "[{$approvable->start_time} - {$approvable->end_time} ({$durationLabel})] {$approvable->reason}",
+                    'custom_data' => null,
+                    'custom_fields_schema' => [],
+                    'status' => $approvable->status,
+                    'current_step' => $approvable->current_step,
+                    'submitted_at' => $approvable->submitted_at?->toIso8601String(),
+                    'decided_at' => $approvable->decided_at?->toIso8601String(),
+                    'member' => $formattedOvertime['member'],
+                    'unit' => $formattedOvertime['unit'],
+                    'workflow_name' => $formattedOvertime['workflow_name'],
+                    'approvals' => $formattedOvertime['approvals'],
+                ],
+            ];
+        }
+
         /** @var LeaveRequest $leave */
-        $leave = $approval->approvable;
+        $leave = $approvable;
 
         return [
             'id' => $approval->id,
@@ -1110,7 +1543,54 @@ class ApprovalExecutionService
             'can_act' => $canAct,
             'via_delegation' => $viaDelegation,
             'delegation_from_name' => $delegation instanceof Delegation ? $delegation->fromMember->name : null,
+            'approvable_kind' => 'leave',
             'leave_request' => $this->formatLeaveRequest($leave),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function formatOvertimeRequest(OvertimeRequest $overtime): array
+    {
+        return [
+            'id' => $overtime->id,
+            'overtime_date' => $overtime->overtime_date->toDateString(),
+            'start_time' => $overtime->start_time,
+            'end_time' => $overtime->end_time,
+            'duration_minutes' => $overtime->duration_minutes,
+            'approved_minutes' => $overtime->approved_minutes,
+            'overtime_type' => $overtime->overtime_type,
+            'reason' => $overtime->reason,
+            'status' => $overtime->status,
+            'current_step' => $overtime->current_step,
+            'submitted_at' => $overtime->submitted_at?->toIso8601String(),
+            'decided_at' => $overtime->decided_at?->toIso8601String(),
+            'member' => [
+                'id' => $overtime->member->id,
+                'name' => $overtime->member->name,
+                'nip' => $overtime->member->nip,
+                'position' => $overtime->member->position,
+            ],
+            'unit' => $overtime->unit instanceof Unit ? [
+                'id' => $overtime->unit->id,
+                'name' => $overtime->unit->name,
+                'code' => $overtime->unit->code,
+            ] : null,
+            'workflow_name' => $overtime->workflow?->name,
+            'approvals' => $overtime->approvals->values()->map(static fn (Approval $step): array => [
+                'id' => $step->id,
+                'step_order' => $step->step_order,
+                'step_name' => $step->step_name,
+                'approver_type' => $step->approver_type,
+                'status' => $step->status,
+                'assigned_member_name' => $step->assignedMember?->name,
+                'approver_role_name' => $step->approverRole?->name,
+                'acted_by_member_name' => $step->actedByMember?->name,
+                'delegation_from_name' => $step->delegation instanceof Delegation ? $step->delegation->fromMember->name : null,
+                'decision_notes' => $step->decision_notes,
+                'acted_at' => $step->acted_at?->toIso8601String(),
+            ])->all(),
         ];
     }
 
@@ -1172,6 +1652,19 @@ class ApprovalExecutionService
             ['value' => LeaveRequest::TYPE_SICK, 'label' => 'Izin Sakit'],
             ['value' => LeaveRequest::TYPE_OFFICIAL_TRAVEL, 'label' => 'Dinas Luar / SPT'],
             ['value' => LeaveRequest::TYPE_PERMIT, 'label' => 'Izin Keperluan Penting'],
+            ['value' => 'overtime', 'label' => 'Pengajuan Lembur'],
+        ];
+    }
+
+    /**
+     * @return array<int, array{value: string, label: string}>
+     */
+    private function overtimeTypeOptions(): array
+    {
+        return [
+            ['value' => OvertimeRequest::TYPE_WORKDAY, 'label' => 'Hari Kerja'],
+            ['value' => OvertimeRequest::TYPE_WEEKEND, 'label' => 'Akhir Pekan'],
+            ['value' => OvertimeRequest::TYPE_HOLIDAY, 'label' => 'Hari Libur Nasional'],
         ];
     }
 }

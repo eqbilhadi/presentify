@@ -65,6 +65,16 @@ class TenantMenuSeeder extends Seeder
 
         $this->seedMenuWithActions([
             'parent_id' => $attendanceGroup->id,
+            'sort_num' => 25,
+            'icon' => 'Clock',
+            'label_name' => 'Pengajuan Lembur',
+            'route_name' => 'tenant.overtime-requests.index',
+            'url' => '/overtime-requests',
+            'permission_prefix' => 'overtimes',
+        ], ['view', 'create', 'update', 'delete'], $allEmployees);
+
+        $this->seedMenuWithActions([
+            'parent_id' => $attendanceGroup->id,
             'sort_num' => 30,
             'icon' => 'BarChart2',
             'label_name' => 'Laporan Kehadiran',

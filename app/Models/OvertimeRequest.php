@@ -1,0 +1,139 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Models;
+
+use App\Concerns\Auditable;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Illuminate\Support\Carbon;
+
+/**
+ * @property int $id
+ * @property int $member_id
+ * @property int|null $unit_id
+ * @property int|null $policy_id
+ * @property int|null $workflow_id
+ * @property int|null $attendance_id
+ * @property Carbon $overtime_date
+ * @property string $start_time
+ * @property string $end_time
+ * @property int $duration_minutes
+ * @property int|null $approved_minutes
+ * @property string $overtime_type workday | weekend | holiday
+ * @property string $reason
+ * @property string $status draft | pending | approved | rejected | cancelled
+ * @property int $current_step
+ * @property Carbon|null $submitted_at
+ * @property Carbon|null $decided_at
+ * @property-read Member $member
+ * @property-read Unit|null $unit
+ * @property-read AttendancePolicy|null $policy
+ * @property-read Workflow|null $workflow
+ * @property-read Attendance|null $attendance
+ * @property-read Collection<int, Approval> $approvals
+ */
+class OvertimeRequest extends Model
+{
+    use Auditable;
+
+    public const STATUS_DRAFT = 'draft';
+
+    public const STATUS_PENDING = 'pending';
+
+    public const STATUS_APPROVED = 'approved';
+
+    public const STATUS_REJECTED = 'rejected';
+
+    public const STATUS_CANCELLED = 'cancelled';
+
+    public const TYPE_WORKDAY = 'workday';
+
+    public const TYPE_WEEKEND = 'weekend';
+
+    public const TYPE_HOLIDAY = 'holiday';
+
+    /** @var array<int, string> */
+    public const TYPES = [
+        self::TYPE_WORKDAY,
+        self::TYPE_WEEKEND,
+        self::TYPE_HOLIDAY,
+    ];
+
+    protected $table = 'att_overtime_requests';
+
+    protected $fillable = [
+        'member_id',
+        'unit_id',
+        'policy_id',
+        'workflow_id',
+        'attendance_id',
+        'overtime_date',
+        'start_time',
+        'end_time',
+        'duration_minutes',
+        'approved_minutes',
+        'overtime_type',
+        'reason',
+        'status',
+        'current_step',
+        'submitted_at',
+        'decided_at',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'member_id' => 'integer',
+            'unit_id' => 'integer',
+            'policy_id' => 'integer',
+            'workflow_id' => 'integer',
+            'attendance_id' => 'integer',
+            'overtime_date' => 'date',
+            'duration_minutes' => 'integer',
+            'approved_minutes' => 'integer',
+            'current_step' => 'integer',
+            'submitted_at' => 'datetime',
+            'decided_at' => 'datetime',
+        ];
+    }
+
+    /** @return BelongsTo<Member, $this> */
+    public function member(): BelongsTo
+    {
+        return $this->belongsTo(Member::class, 'member_id');
+    }
+
+    /** @return BelongsTo<Unit, $this> */
+    public function unit(): BelongsTo
+    {
+        return $this->belongsTo(Unit::class, 'unit_id');
+    }
+
+    /** @return BelongsTo<AttendancePolicy, $this> */
+    public function policy(): BelongsTo
+    {
+        return $this->belongsTo(AttendancePolicy::class, 'policy_id');
+    }
+
+    /** @return BelongsTo<Workflow, $this> */
+    public function workflow(): BelongsTo
+    {
+        return $this->belongsTo(Workflow::class, 'workflow_id');
+    }
+
+    /** @return BelongsTo<Attendance, $this> */
+    public function attendance(): BelongsTo
+    {
+        return $this->belongsTo(Attendance::class, 'attendance_id');
+    }
+
+    /** @return MorphMany<Approval, $this> */
+    public function approvals(): MorphMany
+    {
+        return $this->morphMany(Approval::class, 'approvable')->orderBy('step_order');
+    }
+}
