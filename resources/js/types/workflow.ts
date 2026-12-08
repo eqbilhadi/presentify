@@ -65,7 +65,51 @@ export type WorkflowRoleOption = MemberRoleOption;
 
 export type LeaveRequestType = 'leave' | 'sick' | 'official_travel' | 'permit';
 
-export type ApprovalRequestType = LeaveRequestType | 'overtime';
+export type ApprovalRequestType =
+    | LeaveRequestType
+    | 'overtime'
+    | 'attendance_correction';
+
+export type AttendanceCorrectionType =
+    | 'missed_check_in'
+    | 'missed_check_out'
+    | 'time_adjustment'
+    | 'status_correction';
+
+export type AttendanceCorrectionTypeOption = {
+    value: AttendanceCorrectionType;
+    label: string;
+};
+
+export type AttendanceCorrectionRequestItem = {
+    id: number;
+    attendance_date: string;
+    correction_type: AttendanceCorrectionType;
+    requested_check_in_time: string | null;
+    requested_check_out_time: string | null;
+    requested_status: string | null;
+    reason: string;
+    status: LeaveRequestStatus;
+    current_step: number;
+    submitted_at: string | null;
+    decided_at: string | null;
+    member: {
+        id: number;
+        name: string;
+        nip: string | null;
+        position: string | null;
+    };
+    unit: MemberUnitRef | null;
+    workflow_name: string | null;
+    approvals: ApprovalTimelineStep[];
+};
+
+export type AttendanceCorrectionSummary = {
+    total: number;
+    pending: number;
+    approved: number;
+    rejected: number;
+};
 
 export type OvertimeRequestType = 'workday' | 'weekend' | 'holiday';
 
@@ -185,8 +229,9 @@ export type ApprovalInboxItem = {
     can_act: boolean;
     via_delegation: boolean;
     delegation_from_name: string | null;
-    approvable_kind?: 'leave' | 'overtime';
+    approvable_kind?: 'leave' | 'overtime' | 'attendance_correction';
     overtime_request?: OvertimeRequestItem;
+    correction_request?: AttendanceCorrectionRequestItem;
     leave_request: Omit<LeaveRequestItem, 'request_type'> & {
         request_type: ApprovalRequestType;
     };

@@ -38,6 +38,7 @@ class ApprovalInboxController extends Controller
             LeaveRequest::TYPE_OFFICIAL_TRAVEL,
             LeaveRequest::TYPE_PERMIT,
             'overtime',
+            'attendance_correction',
         ];
         $normalizedType = in_array($requestType, $allowedTypes, true) ? $requestType : 'all';
 

@@ -48,6 +48,7 @@ class AttendanceReportService
         'check_in_method',
         'late_minutes',
         'worked_minutes',
+        'overtime_minutes',
     ];
 
     /** @var array<string, string> */

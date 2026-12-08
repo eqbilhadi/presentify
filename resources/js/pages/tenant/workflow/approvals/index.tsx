@@ -67,6 +67,7 @@ const REQUEST_TYPE_LABELS: Record<ApprovalRequestType, string> = {
     official_travel: 'Dinas Luar',
     permit: 'Izin Penting',
     overtime: 'Pengajuan Lembur',
+    attendance_correction: 'Koreksi Presensi',
 };
 
 const LEAVE_STATUS_CONFIG: Record<

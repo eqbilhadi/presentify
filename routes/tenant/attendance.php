@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Tenant\Attendance\AttendanceCorrectionController;
 use App\Http\Controllers\Tenant\Attendance\AttendanceOverrideController;
 use App\Http\Controllers\Tenant\Attendance\AttendanceReportController;
 use App\Http\Controllers\Tenant\Attendance\CheckInController;
@@ -98,6 +99,21 @@ Route::middleware(['auth', 'verified'])
             ->name('store');
         Route::patch('/{overtimeRequest}/cancel', [OvertimeRequestController::class, 'cancel'])
             ->middleware('permission:overtimes.update')
+            ->name('cancel');
+    });
+
+Route::middleware(['auth', 'verified'])
+    ->prefix('attendance-corrections')
+    ->name('tenant.attendance-corrections.')
+    ->group(function (): void {
+        Route::get('/', [AttendanceCorrectionController::class, 'index'])
+            ->middleware('permission:attendance_corrections.view')
+            ->name('index');
+        Route::post('/', [AttendanceCorrectionController::class, 'store'])
+            ->middleware('permission:attendance_corrections.create')
+            ->name('store');
+        Route::patch('/{correctionRequest}/cancel', [AttendanceCorrectionController::class, 'cancel'])
+            ->middleware('permission:attendance_corrections.update')
             ->name('cancel');
     });
 

@@ -6,6 +6,7 @@ namespace App\Services\Workflow;
 
 use App\Models\Approval;
 use App\Models\Attendance;
+use App\Models\AttendanceCorrectionRequest;
 use App\Models\AttendancePolicy;
 use App\Models\Delegation;
 use App\Models\LeaveRequest;
@@ -16,6 +17,7 @@ use App\Models\Unit;
 use App\Models\User;
 use App\Models\Workflow;
 use App\Services\Attendance\AttendanceAbsenceService;
+use App\Services\Attendance\AttendanceOverrideService;
 use App\Services\Attendance\CustomFieldBuilderService;
 use App\Services\Attendance\PolicyManagementService;
 use App\Services\Organization\DelegationService;
@@ -36,6 +38,7 @@ class ApprovalExecutionService
         private readonly DelegationService $delegationService,
         private readonly UnitHierarchyService $unitHierarchyService,
         private readonly AttendanceAbsenceService $attendanceAbsenceService,
+        private readonly AttendanceOverrideService $attendanceOverrideService,
     ) {}
 
     public function resolveActiveMemberForUser(User $user): Member
@@ -464,6 +467,286 @@ class ApprovalExecutionService
         ];
     }
 
+    /**
+     * @param  array{
+     *     attendance_date: string,
+     *     correction_type: string,
+     *     requested_check_in_time?: string|null,
+     *     requested_check_out_time?: string|null,
+     *     requested_status?: string|null,
+     *     reason: string,
+     * }  $data
+     */
+    public function submitCorrectionRequest(
+        Member $requester,
+        array $data,
+        ?CarbonInterface $at = null,
+    ): AttendanceCorrectionRequest {
+        if (! $requester->is_active || $requester->status !== 'active') {
+            throw ValidationException::withMessages([
+                'member' => 'Hanya pegawai aktif yang dapat mengajukan koreksi presensi.',
+            ]);
+        }
+
+        $checkInTime = is_string($data['requested_check_in_time'] ?? null) && trim($data['requested_check_in_time']) !== ''
+            ? trim($data['requested_check_in_time'])
+            : null;
+        $checkOutTime = is_string($data['requested_check_out_time'] ?? null) && trim($data['requested_check_out_time']) !== ''
+            ? trim($data['requested_check_out_time'])
+            : null;
+        $requestedStatus = is_string($data['requested_status'] ?? null) && trim($data['requested_status']) !== ''
+            ? trim($data['requested_status'])
+            : null;
+
+        if ($checkInTime === null && $checkOutTime === null && $requestedStatus === null) {
+            throw ValidationException::withMessages([
+                'requested_check_in_time' => 'Isi minimal satu perubahan (jam masuk, jam pulang, atau status kehadiran).',
+            ]);
+        }
+
+        $now = $at !== null ? CarbonImmutable::instance($at) : CarbonImmutable::now();
+        $attendanceDate = CarbonImmutable::parse($data['attendance_date'])->startOfDay();
+        $dateString = $attendanceDate->toDateString();
+
+        $existingAttendance = Attendance::query()
+            ->where('member_id', $requester->id)
+            ->whereDate('attendance_date', $dateString)
+            ->first();
+
+        $policy = $this->policyManagementService->resolvePolicyForMember($requester);
+        $workflow = $this->workflowDefinitionService->resolveWorkflowForMember(
+            $requester,
+            Workflow::TARGET_ATTENDANCE_CORRECTION,
+        ) ?? $this->workflowDefinitionService->resolveWorkflowForMember(
+            $requester,
+            Workflow::TARGET_LEAVE_REQUEST,
+        );
+
+        if (! $workflow instanceof Workflow || $workflow->steps_json === []) {
+            throw ValidationException::withMessages([
+                'workflow' => 'Belum ada alur persetujuan aktif untuk koreksi presensi di unit atau instansi Anda.',
+            ]);
+        }
+
+        $requester->loadMissing(['unit.parent']);
+
+        return DB::transaction(function () use (
+            $requester,
+            $existingAttendance,
+            $policy,
+            $workflow,
+            $data,
+            $dateString,
+            $checkInTime,
+            $checkOutTime,
+            $requestedStatus,
+            $now,
+        ): AttendanceCorrectionRequest {
+            /** @var AttendanceCorrectionRequest $correctionRequest */
+            $correctionRequest = AttendanceCorrectionRequest::query()->create([
+                'member_id' => $requester->id,
+                'unit_id' => $requester->unit_id,
+                'policy_id' => $policy?->id,
+                'workflow_id' => $workflow->id,
+                'attendance_id' => $existingAttendance?->id,
+                'attendance_date' => $dateString,
+                'correction_type' => (string) $data['correction_type'],
+                'requested_check_in_time' => $checkInTime,
+                'requested_check_out_time' => $checkOutTime,
+                'requested_status' => $requestedStatus,
+                'reason' => trim((string) $data['reason']),
+                'status' => AttendanceCorrectionRequest::STATUS_PENDING,
+                'current_step' => 1,
+                'submitted_at' => $now,
+            ]);
+
+            $this->createApprovalSteps($correctionRequest, $requester, $workflow, $now);
+
+            $firstPending = $correctionRequest->approvals()
+                ->where('status', Approval::STATUS_PENDING)
+                ->orderBy('step_order')
+                ->first();
+
+            if ($firstPending instanceof Approval) {
+                $correctionRequest->update(['current_step' => $firstPending->step_order]);
+            } else {
+                $correctionRequest->update([
+                    'status' => AttendanceCorrectionRequest::STATUS_APPROVED,
+                    'current_step' => count($workflow->steps_json),
+                    'decided_at' => $now,
+                ]);
+                $this->applyApprovedCorrectionToAttendance($correctionRequest->refresh(), $requester);
+            }
+
+            return $correctionRequest->refresh()->load([
+                'member:id,name,nip,position,unit_id',
+                'unit:id,name,code',
+                'workflow:id,name,code,steps_json',
+                'approvals.assignedMember:id,name,nip,position',
+                'approvals.actedByMember:id,name,nip,position',
+                'approvals.delegation:id,from_member_id,to_member_id,unit_id',
+                'approvals.delegation.fromMember:id,name',
+                'approvals.approverRole:id,name',
+            ]);
+        });
+    }
+
+    public function cancelCorrectionRequest(
+        Member $actor,
+        AttendanceCorrectionRequest $correctionRequest,
+        ?CarbonInterface $at = null,
+    ): AttendanceCorrectionRequest {
+        if ($correctionRequest->member_id !== $actor->id) {
+            throw ValidationException::withMessages([
+                'correction_request' => 'Anda hanya dapat membatalkan pengajuan koreksi milik Anda sendiri.',
+            ]);
+        }
+
+        if (! in_array($correctionRequest->status, [AttendanceCorrectionRequest::STATUS_PENDING, AttendanceCorrectionRequest::STATUS_DRAFT], true)) {
+            throw ValidationException::withMessages([
+                'correction_request' => 'Hanya pengajuan koreksi berstatus menunggu yang dapat dibatalkan.',
+            ]);
+        }
+
+        $now = $at !== null ? CarbonImmutable::instance($at) : CarbonImmutable::now();
+
+        return DB::transaction(function () use ($correctionRequest, $now): AttendanceCorrectionRequest {
+            $correctionRequest->approvals()
+                ->where('status', Approval::STATUS_PENDING)
+                ->update([
+                    'status' => Approval::STATUS_CANCELLED,
+                    'decision_notes' => 'Pengajuan koreksi presensi dibatalkan oleh pemohon.',
+                    'acted_at' => $now,
+                ]);
+
+            $correctionRequest->update([
+                'status' => AttendanceCorrectionRequest::STATUS_CANCELLED,
+                'decided_at' => $now,
+            ]);
+
+            return $correctionRequest->refresh();
+        });
+    }
+
+    /**
+     * @return array{
+     *     current_member: array<string, mixed>|null,
+     *     correction_requests: array<int, array<string, mixed>>,
+     *     summary: array{
+     *         total: int,
+     *         pending: int,
+     *         approved: int,
+     *         rejected: int,
+     *     },
+     *     resolved_workflow: array<string, mixed>|null,
+     *     correction_type_options: array<int, array{value: string, label: string}>,
+     * }
+     */
+    public function getCorrectionWorkspaceData(
+        ?Member $requester,
+        ?string $status = null,
+        ?string $search = null,
+    ): array {
+        if (! $requester instanceof Member) {
+            return [
+                'current_member' => null,
+                'correction_requests' => [],
+                'summary' => [
+                    'total' => 0,
+                    'pending' => 0,
+                    'approved' => 0,
+                    'rejected' => 0,
+                ],
+                'resolved_workflow' => null,
+                'correction_type_options' => $this->correctionTypeOptions(),
+            ];
+        }
+
+        $requester->loadMissing('unit:id,name,code');
+
+        $allRequests = AttendanceCorrectionRequest::query()
+            ->where('member_id', $requester->id)
+            ->with([
+                'member:id,name,nip,position,unit_id',
+                'unit:id,name,code',
+                'workflow:id,name,code,steps_json',
+                'approvals.assignedMember:id,name,nip,position',
+                'approvals.actedByMember:id,name,nip,position',
+                'approvals.delegation:id,from_member_id,to_member_id,unit_id',
+                'approvals.delegation.fromMember:id,name',
+                'approvals.approverRole:id,name',
+            ])
+            ->orderByDesc('attendance_date')
+            ->orderByDesc('id')
+            ->get();
+
+        $total = $allRequests->count();
+        $pending = $allRequests->where('status', AttendanceCorrectionRequest::STATUS_PENDING)->count();
+        $approved = $allRequests->where('status', AttendanceCorrectionRequest::STATUS_APPROVED)->count();
+        $rejected = $allRequests->where('status', AttendanceCorrectionRequest::STATUS_REJECTED)->count();
+
+        $filtered = $allRequests;
+
+        if ($status !== null && $status !== 'all') {
+            $filtered = $filtered->where('status', $status);
+        }
+
+        if ($search !== null && trim($search) !== '') {
+            $term = strtolower(trim($search));
+            $filtered = $filtered->filter(static function (AttendanceCorrectionRequest $item) use ($term): bool {
+                return str_contains(strtolower($item->reason), $term)
+                    || str_contains(strtolower($item->correction_type), $term)
+                    || str_contains($item->attendance_date->toDateString(), $term);
+            });
+        }
+
+        $workflow = $this->workflowDefinitionService->resolveWorkflowForMember(
+            $requester,
+            Workflow::TARGET_ATTENDANCE_CORRECTION,
+        ) ?? $this->workflowDefinitionService->resolveWorkflowForMember(
+            $requester,
+            Workflow::TARGET_LEAVE_REQUEST,
+        );
+
+        $roleNames = Role::query()->pluck('name', 'id')->all();
+
+        return [
+            'current_member' => [
+                'id' => $requester->id,
+                'name' => $requester->name,
+                'nip' => $requester->nip,
+                'position' => $requester->position,
+                'unit_name' => $requester->unit?->name,
+            ],
+            'correction_requests' => $filtered->values()->map(
+                fn (AttendanceCorrectionRequest $item): array => $this->formatCorrectionRequest($item),
+            )->all(),
+            'summary' => [
+                'total' => $total,
+                'pending' => $pending,
+                'approved' => $approved,
+                'rejected' => $rejected,
+            ],
+            'resolved_workflow' => $workflow instanceof Workflow ? [
+                'id' => $workflow->id,
+                'name' => $workflow->name,
+                'code' => $workflow->code,
+                'steps' => array_map(static function (array $step) use ($roleNames): array {
+                    $roleId = is_string($step['approver_role_id'] ?? null) ? $step['approver_role_id'] : null;
+
+                    return [
+                        'step' => (int) ($step['step'] ?? 1),
+                        'name' => (string) ($step['name'] ?? ''),
+                        'approver_type' => (string) ($step['approver_type'] ?? Workflow::APPROVER_UNIT_LEADER),
+                        'approver_role_name' => $roleId !== null ? ($roleNames[$roleId] ?? null) : null,
+                        'allow_delegation' => (bool) ($step['allow_delegation'] ?? true),
+                    ];
+                }, $workflow->steps_json),
+            ] : null,
+            'correction_type_options' => $this->correctionTypeOptions(),
+        ];
+    }
+
     public function processDecision(
         Member $actor,
         Approval $approval,
@@ -514,6 +797,8 @@ class ApprovalExecutionService
                 $this->advanceLeaveRequestAfterDecision($approvable, $freshApproval, $action, $now);
             } elseif ($approvable instanceof OvertimeRequest) {
                 $this->advanceOvertimeRequestAfterDecision($approvable, $freshApproval, $action, $now);
+            } elseif ($approvable instanceof AttendanceCorrectionRequest) {
+                $this->advanceCorrectionRequestAfterDecision($approvable, $freshApproval, $action, $actor, $now);
             }
 
             return $freshApproval->refresh()->load([
@@ -550,7 +835,11 @@ class ApprovalExecutionService
         $approval->loadMissing(['workflow', 'approvable']);
         $approvable = $approval->approvable;
 
-        if ($approvable instanceof LeaveRequest || $approvable instanceof OvertimeRequest) {
+        if (
+            $approvable instanceof LeaveRequest
+            || $approvable instanceof OvertimeRequest
+            || $approvable instanceof AttendanceCorrectionRequest
+        ) {
             if ($approvable->status !== LeaveRequest::STATUS_PENDING) {
                 return $this->deny('Pengajuan ini sudah tidak berstatus menunggu keputusan.');
             }
@@ -606,7 +895,7 @@ class ApprovalExecutionService
                     'rejected_by_me' => 0,
                 ],
                 'active_delegations' => [],
-                'request_type_options' => $this->requestTypeOptions(),
+                'request_type_options' => $this->approvalRequestTypeOptions(),
             ];
         }
 
@@ -614,7 +903,11 @@ class ApprovalExecutionService
 
         $pendingCandidates = Approval::query()
             ->where('status', Approval::STATUS_PENDING)
-            ->whereIn('approvable_type', [LeaveRequest::class, OvertimeRequest::class])
+            ->whereIn('approvable_type', [
+                LeaveRequest::class,
+                OvertimeRequest::class,
+                AttendanceCorrectionRequest::class,
+            ])
             ->with($this->approvalInboxRelations())
             ->orderBy('created_at')
             ->get();
@@ -645,7 +938,11 @@ class ApprovalExecutionService
         $historyApprovals = Approval::query()
             ->where('acted_by_member_id', $actor->id)
             ->whereIn('status', [Approval::STATUS_APPROVED, Approval::STATUS_REJECTED])
-            ->whereIn('approvable_type', [LeaveRequest::class, OvertimeRequest::class])
+            ->whereIn('approvable_type', [
+                LeaveRequest::class,
+                OvertimeRequest::class,
+                AttendanceCorrectionRequest::class,
+            ])
             ->with($this->approvalInboxRelations())
             ->orderByDesc('acted_at')
             ->get();
@@ -726,7 +1023,7 @@ class ApprovalExecutionService
                 'rejected_by_me' => $rejectedByMe,
             ],
             'active_delegations' => $activeDelegations,
-            'request_type_options' => $this->requestTypeOptions(),
+            'request_type_options' => $this->approvalRequestTypeOptions(),
         ];
     }
 
@@ -762,7 +1059,7 @@ class ApprovalExecutionService
                 ],
                 'active_policy' => null,
                 'resolved_workflow' => null,
-                'request_type_options' => $this->requestTypeOptions(),
+                'request_type_options' => $this->leaveRequestTypeOptions(),
             ];
         }
 
@@ -860,7 +1157,7 @@ class ApprovalExecutionService
                     ];
                 }, $workflow->steps_json),
             ] : null,
-            'request_type_options' => $this->requestTypeOptions(),
+            'request_type_options' => $this->leaveRequestTypeOptions(),
         ];
     }
 
@@ -893,7 +1190,7 @@ class ApprovalExecutionService
     }
 
     private function createApprovalSteps(
-        LeaveRequest|OvertimeRequest $approvable,
+        LeaveRequest|OvertimeRequest|AttendanceCorrectionRequest $approvable,
         Member $requester,
         Workflow $workflow,
         CarbonImmutable $now,
@@ -1048,6 +1345,82 @@ class ApprovalExecutionService
         }
 
         return max(0, (int) $start->diffInMinutes($end));
+    }
+
+    private function advanceCorrectionRequestAfterDecision(
+        AttendanceCorrectionRequest $correctionRequest,
+        Approval $decidedApproval,
+        string $action,
+        Member $actor,
+        CarbonImmutable $now,
+    ): void {
+        if ($action === 'reject') {
+            Approval::query()
+                ->where('approvable_type', AttendanceCorrectionRequest::class)
+                ->where('approvable_id', $correctionRequest->id)
+                ->where('step_order', '>', $decidedApproval->step_order)
+                ->where('status', Approval::STATUS_PENDING)
+                ->update([
+                    'status' => Approval::STATUS_CANCELLED,
+                    'decision_notes' => 'Dibatalkan otomatis karena pengajuan koreksi ditolak pada langkah sebelumnya.',
+                    'acted_at' => $now,
+                ]);
+
+            $correctionRequest->update([
+                'status' => AttendanceCorrectionRequest::STATUS_REJECTED,
+                'decided_at' => $now,
+            ]);
+
+            return;
+        }
+
+        $nextPending = Approval::query()
+            ->where('approvable_type', AttendanceCorrectionRequest::class)
+            ->where('approvable_id', $correctionRequest->id)
+            ->where('status', Approval::STATUS_PENDING)
+            ->orderBy('step_order')
+            ->first();
+
+        if ($nextPending instanceof Approval) {
+            $correctionRequest->update([
+                'current_step' => $nextPending->step_order,
+            ]);
+
+            return;
+        }
+
+        $correctionRequest->update([
+            'status' => AttendanceCorrectionRequest::STATUS_APPROVED,
+            'decided_at' => $now,
+        ]);
+
+        $this->applyApprovedCorrectionToAttendance($correctionRequest->refresh(), $actor);
+    }
+
+    private function applyApprovedCorrectionToAttendance(
+        AttendanceCorrectionRequest $correction,
+        ?Member $approverMember = null,
+    ): void {
+        if ($correction->status !== AttendanceCorrectionRequest::STATUS_APPROVED) {
+            return;
+        }
+
+        $attendance = $this->attendanceOverrideService->override(
+            payload: [
+                'attendance_id' => $correction->attendance_id,
+                'member_id' => $correction->member_id,
+                'attendance_date' => $correction->attendance_date->toDateString(),
+                'status' => $correction->requested_status ?? Attendance::STATUS_PRESENT,
+                'check_in_time' => $correction->requested_check_in_time,
+                'check_out_time' => $correction->requested_check_out_time,
+                'reason' => "Koreksi presensi disetujui (#{$correction->id}): {$correction->reason}",
+            ],
+            actorMember: $approverMember,
+        );
+
+        if ($correction->attendance_id !== $attendance->id) {
+            $correction->update(['attendance_id' => $attendance->id]);
+        }
     }
 
     private function advanceLeaveRequestAfterDecision(
@@ -1471,6 +1844,16 @@ class ApprovalExecutionService
                 'approvals.delegation.fromMember:id,name',
                 'approvals.approverRole:id,name',
             ],
+            AttendanceCorrectionRequest::class => [
+                'member:id,name,nip,position,unit_id',
+                'unit:id,name,code',
+                'workflow:id,name,code,steps_json',
+                'approvals.assignedMember:id,name,nip,position',
+                'approvals.actedByMember:id,name,nip,position',
+                'approvals.delegation:id,from_member_id,to_member_id,unit_id',
+                'approvals.delegation.fromMember:id,name',
+                'approvals.approverRole:id,name',
+            ],
         ]);
     }
 
@@ -1524,6 +1907,55 @@ class ApprovalExecutionService
                     'unit' => $formattedOvertime['unit'],
                     'workflow_name' => $formattedOvertime['workflow_name'],
                     'approvals' => $formattedOvertime['approvals'],
+                ],
+            ];
+        }
+
+        if ($approvable instanceof AttendanceCorrectionRequest) {
+            $formattedCorrection = $this->formatCorrectionRequest($approvable);
+            $parts = [];
+            if ($approvable->requested_check_in_time !== null) {
+                $parts[] = "Masuk {$approvable->requested_check_in_time}";
+            }
+            if ($approvable->requested_check_out_time !== null) {
+                $parts[] = "Pulang {$approvable->requested_check_out_time}";
+            }
+            if ($approvable->requested_status !== null) {
+                $parts[] = "Status {$approvable->requested_status}";
+            }
+            $summaryPrefix = $parts !== [] ? '['.implode(' · ', $parts).'] ' : '';
+
+            return [
+                'id' => $approval->id,
+                'step_order' => $approval->step_order,
+                'total_steps' => max(1, $approvable->approvals->count()),
+                'step_name' => $approval->step_name,
+                'approver_type' => $approval->approver_type,
+                'status' => $approval->status,
+                'decision_notes' => $approval->decision_notes,
+                'acted_at' => $approval->acted_at?->toIso8601String(),
+                'can_act' => $canAct,
+                'via_delegation' => $viaDelegation,
+                'delegation_from_name' => $delegation instanceof Delegation ? $delegation->fromMember->name : null,
+                'approvable_kind' => 'attendance_correction',
+                'correction_request' => $formattedCorrection,
+                'leave_request' => [
+                    'id' => $approvable->id,
+                    'request_type' => 'attendance_correction',
+                    'start_date' => $approvable->attendance_date->toDateString(),
+                    'end_date' => $approvable->attendance_date->toDateString(),
+                    'total_days' => 1,
+                    'reason' => "{$summaryPrefix}{$approvable->reason}",
+                    'custom_data' => null,
+                    'custom_fields_schema' => [],
+                    'status' => $approvable->status,
+                    'current_step' => $approvable->current_step,
+                    'submitted_at' => $approvable->submitted_at?->toIso8601String(),
+                    'decided_at' => $approvable->decided_at?->toIso8601String(),
+                    'member' => $formattedCorrection['member'],
+                    'unit' => $formattedCorrection['unit'],
+                    'workflow_name' => $formattedCorrection['workflow_name'],
+                    'approvals' => $formattedCorrection['approvals'],
                 ],
             ];
         }
@@ -1643,16 +2075,85 @@ class ApprovalExecutionService
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    private function formatCorrectionRequest(AttendanceCorrectionRequest $correction): array
+    {
+        return [
+            'id' => $correction->id,
+            'attendance_date' => $correction->attendance_date->toDateString(),
+            'correction_type' => $correction->correction_type,
+            'requested_check_in_time' => $correction->requested_check_in_time,
+            'requested_check_out_time' => $correction->requested_check_out_time,
+            'requested_status' => $correction->requested_status,
+            'reason' => $correction->reason,
+            'status' => $correction->status,
+            'current_step' => $correction->current_step,
+            'submitted_at' => $correction->submitted_at?->toIso8601String(),
+            'decided_at' => $correction->decided_at?->toIso8601String(),
+            'member' => [
+                'id' => $correction->member->id,
+                'name' => $correction->member->name,
+                'nip' => $correction->member->nip,
+                'position' => $correction->member->position,
+            ],
+            'unit' => $correction->unit instanceof Unit ? [
+                'id' => $correction->unit->id,
+                'name' => $correction->unit->name,
+                'code' => $correction->unit->code,
+            ] : null,
+            'workflow_name' => $correction->workflow?->name,
+            'approvals' => $correction->approvals->values()->map(static fn (Approval $step): array => [
+                'id' => $step->id,
+                'step_order' => $step->step_order,
+                'step_name' => $step->step_name,
+                'approver_type' => $step->approver_type,
+                'status' => $step->status,
+                'assigned_member_name' => $step->assignedMember?->name,
+                'approver_role_name' => $step->approverRole?->name,
+                'acted_by_member_name' => $step->actedByMember?->name,
+                'delegation_from_name' => $step->delegation instanceof Delegation ? $step->delegation->fromMember->name : null,
+                'decision_notes' => $step->decision_notes,
+                'acted_at' => $step->acted_at?->toIso8601String(),
+            ])->all(),
+        ];
+    }
+
+    /**
      * @return array<int, array{value: string, label: string}>
      */
-    private function requestTypeOptions(): array
+    private function leaveRequestTypeOptions(): array
     {
         return [
             ['value' => LeaveRequest::TYPE_LEAVE, 'label' => 'Cuti Tahunan / Besar'],
             ['value' => LeaveRequest::TYPE_SICK, 'label' => 'Izin Sakit'],
             ['value' => LeaveRequest::TYPE_OFFICIAL_TRAVEL, 'label' => 'Dinas Luar / SPT'],
             ['value' => LeaveRequest::TYPE_PERMIT, 'label' => 'Izin Keperluan Penting'],
+        ];
+    }
+
+    /**
+     * @return array<int, array{value: string, label: string}>
+     */
+    private function approvalRequestTypeOptions(): array
+    {
+        return [
+            ...$this->leaveRequestTypeOptions(),
             ['value' => 'overtime', 'label' => 'Pengajuan Lembur'],
+            ['value' => 'attendance_correction', 'label' => 'Koreksi Presensi'],
+        ];
+    }
+
+    /**
+     * @return array<int, array{value: string, label: string}>
+     */
+    private function correctionTypeOptions(): array
+    {
+        return [
+            ['value' => AttendanceCorrectionRequest::TYPE_MISSED_CHECK_IN, 'label' => 'Lupa Check-In'],
+            ['value' => AttendanceCorrectionRequest::TYPE_MISSED_CHECK_OUT, 'label' => 'Lupa Check-Out'],
+            ['value' => AttendanceCorrectionRequest::TYPE_TIME_ADJUSTMENT, 'label' => 'Perbaikan Jam Masuk / Pulang'],
+            ['value' => AttendanceCorrectionRequest::TYPE_STATUS_CORRECTION, 'label' => 'Perbaikan Status Kehadiran'],
         ];
     }
 

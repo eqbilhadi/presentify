@@ -8,6 +8,16 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ### 2026-12-08
 
+#### Ditambah — Modul Pengajuan Koreksi Presensi Pegawai (`att_correction_requests`)
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **190 passed (2242 assertions)** (`161.55 detik`); `docker exec presentify-app php artisan tenants:migrate --force` & `tenants:seed --class=TenantMenuSeeder --force` -> **2 tenant Docker termigrasi & terseeding**; `./vendor/bin/phpstan analyse` & `./vendor/bin/pint` (berkas modul Koreksi Presensi) -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (122 file)**; `npx tsc --noEmit` -> **0 error**; `npm run build` (`vp build`) -> **2420 modul (0 error)**.
+
+- **Migrasi & Model (`database/migrations/tenant/2026_12_08_000002_create_att_correction_requests_table.php`, `app/Models/AttendanceCorrectionRequest.php`, `app/Services/Audit/AuditTrailService.php`):** Menambahkan tabel tenant `att_correction_requests` (`attendance_date`, `correction_type` [`missed_check_in` | `missed_check_out` | `time_adjustment` | `status_correction`], `requested_check_in_time`, `requested_check_out_time`, `requested_status`, `attendance_id`, `status`, `current_step`) terhubung ke alur `Workflow::TARGET_ATTENDANCE_CORRECTION`.
+- **Integrasi Workflow Persetujuan & Eksekusi Pasca-Approval (`app/Services/Workflow/ApprovalExecutionService.php`, `ApprovalInboxController.php`):**
+    - `submitCorrectionRequest()`, `cancelCorrectionRequest()`, dan `getCorrectionWorkspaceData()` mengirim pengajuan pegawai ke alur `attendance_correction` (tanpa mengubah `att_attendances` selama masih `pending`).
+    - Setelah seluruh langkah persetujuan disetujui di kotak **Persetujuan** (`/approvals`, mendukung filter `request_type=attendance_correction`), sistem otomatis menerapkan koreksi via `AttendanceOverrideService::override()` sehingga durasi kerja/telat dihitung ulang dan jejak audit `before`/`after` tercatat lengkap (sementara tombol **Koreksi Manual** admin berizin `attendance.override` tetap instan).
+- **Controller, Routes, Menu & UI React (`AttendanceCorrectionController.php`, `StoreCorrectionRequestRequest.php`, `routes/tenant/attendance.php`, `TenantMenuSeeder.php`, `resources/js/pages/tenant/attendance/correction-requests/index.tsx`, `approvals/index.tsx`):** Menambahkan menu `Koreksi Presensi` (`/attendance-corrections`, izin `attendance_corrections.*`), form pengajuan koreksi pegawai, pembatalan, serta feature test end-to-end (`tests/Feature/Attendance/AttendanceCorrectionRequestTest.php`).
+
 #### Ditambah — Modul Pengajuan & Persetujuan Lembur (`att_overtime_requests`)
 
 **Verifikasi:** `php artisan test --parallel --processes=4` -> **189 passed (2209 assertions)** (`133.96 detik`); `docker exec presentify-app php artisan tenants:migrate --force` & `tenants:seed --class=TenantMenuSeeder --force` -> **2 tenant Docker termigrasi & terseeding**; `./vendor/bin/phpstan analyse` & `./vendor/bin/pint` (berkas modul Lembur) -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (121 file)**; `npx tsc --noEmit` -> **0 error**; `npm run build` (`vp build`) -> **2418 modul (0 error)**.

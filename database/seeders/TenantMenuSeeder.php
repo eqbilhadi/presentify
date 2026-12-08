@@ -75,6 +75,16 @@ class TenantMenuSeeder extends Seeder
 
         $this->seedMenuWithActions([
             'parent_id' => $attendanceGroup->id,
+            'sort_num' => 27,
+            'icon' => 'FileText',
+            'label_name' => 'Koreksi Presensi',
+            'route_name' => 'tenant.attendance-corrections.index',
+            'url' => '/attendance-corrections',
+            'permission_prefix' => 'attendance_corrections',
+        ], ['view', 'create', 'update', 'delete'], $allEmployees);
+
+        $this->seedMenuWithActions([
+            'parent_id' => $attendanceGroup->id,
             'sort_num' => 30,
             'icon' => 'BarChart2',
             'label_name' => 'Laporan Kehadiran',

@@ -6,6 +6,7 @@ namespace App\Services\Audit;
 
 use App\Models\Approval;
 use App\Models\Attendance;
+use App\Models\AttendanceCorrectionRequest;
 use App\Models\AttendancePolicy;
 use App\Models\AuditTrail;
 use App\Models\Delegation;
@@ -53,6 +54,7 @@ class AuditTrailService
         Workflow::class => 'Alur Persetujuan',
         LeaveRequest::class => 'Pengajuan Izin & Cuti',
         OvertimeRequest::class => 'Pengajuan Lembur',
+        AttendanceCorrectionRequest::class => 'Pengajuan Koreksi Presensi',
         Approval::class => 'Langkah Persetujuan',
         Role::class => 'Peran RBAC',
         Menu::class => 'Menu RBAC',
