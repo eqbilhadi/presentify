@@ -228,6 +228,7 @@ export type ApprovalInboxItem = {
     acted_at: string | null;
     can_act: boolean;
     via_delegation: boolean;
+    via_all_units_permission?: boolean;
     delegation_from_name: string | null;
     approvable_kind?: 'leave' | 'overtime' | 'attendance_correction';
     overtime_request?: OvertimeRequestItem;

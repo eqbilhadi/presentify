@@ -8,10 +8,10 @@ Dokumen ini adalah rencana teknis lanjutan setelah tuntasnya `docs/plans/fase-2-
 
 Fase 3 menambahkan kapabilitas kecerdasan praktis berbiaya efisien di atas fondasi presensi, integritas lapangan, workflow persetujuan, dan RBAC dari Fase 1–2:
 
-1. **Fondasi AI Gateway, Kuota Tenant & Aktivasi `leave.approve_all_units`:** Abstraksi penyedia AI (dengan *mock/deterministic fallback* untuk pengujian tanpa internet), pembatasan kuota token per instansi di Central DB, pencatatan pemakaian token, serta aktivasi izin `leave.approve_all_units` untuk verifikator lintas unit.
-2. **AI Fraud Scoring Asinkron (PRD F3.1):** Analisis asinkron berbasis Laravel Queue untuk menilai risiko kecurangan presensi (*screen moiré*, kesesuaian latar belakang lokasi / *scene check*, dan pola waktu absen mekanis berulang) dengan tinjauan admin yang tercatat di audit trail.
-3. **AI OCR + Validator Surat (PRD F3.2):** Unggahan surat dokter, surat izin, atau SPT dengan ekstraksi otomatis data ke form React (*auto-fill*) serta validasi kecocokan tanggal surat terhadap rentang pengajuan di `att_leave_requests`.
-4. **AI Command Bar `Cmd+K` (PRD F3.3):** Antarmuka `Command` shadcn/ui yang terlindungi `ai.command_bar.use` untuk **Text-to-Query** (eksekusi query *read-only* terisolasi per database tenant) dan **Text-to-Policy** (penyusunan draf `att_policies.rules_json` dari instruksi bahasa natural).
+1. **Fondasi AI Gateway, Kuota Tenant & Aktivasi `leave.approve_all_units`:** Abstraksi penyedia AI (dengan _mock/deterministic fallback_ untuk pengujian tanpa internet), pembatasan kuota token per instansi di Central DB, pencatatan pemakaian token, serta aktivasi izin `leave.approve_all_units` untuk verifikator lintas unit.
+2. **AI Fraud Scoring Asinkron (PRD F3.1):** Analisis asinkron berbasis Laravel Queue untuk menilai risiko kecurangan presensi (_screen moiré_, kesesuaian latar belakang lokasi / _scene check_, dan pola waktu absen mekanis berulang) dengan tinjauan admin yang tercatat di audit trail.
+3. **AI OCR + Validator Surat (PRD F3.2):** Unggahan surat dokter, surat izin, atau SPT dengan ekstraksi otomatis data ke form React (_auto-fill_) serta validasi kecocokan tanggal surat terhadap rentang pengajuan di `att_leave_requests`.
+4. **AI Command Bar `Cmd+K` (PRD F3.3):** Antarmuka `Command` shadcn/ui yang terlindungi `ai.command_bar.use` untuk **Text-to-Query** (eksekusi query _read-only_ terisolasi per database tenant) dan **Text-to-Policy** (penyusunan draf `att_policies.rules_json` dari instruksi bahasa natural).
 
 ---
 
@@ -30,7 +30,7 @@ Fase 3 menambahkan kapabilitas kecerdasan praktis berbiaya efisien di atas fonda
 
 - **Routing Flat 1-Level:** Endpoint AI ditempatkan pada `routes/central/tenancy.php` (kuota AI tenant), `routes/tenant/ai.php` (Command Bar & Text-to-Policy), dan `routes/tenant/attendance.php` (fraud assessment & OCR), tanpa `Route::domain()` dan maksimal 1 level folder.
 - **Proteksi Route Eksplisit:** Seluruh endpoint Command Bar dilindungi middleware Spatie `permission:ai.command_bar.use`; tinjauan fraud memakai `permission:attendance.override`; pratinjau OCR memakai `permission:leaves.create`.
-- **Isolasi Data Mutlak pada Text-to-Query:** Query yang dihasilkan AI wajib melewati validator SQL *read-only* (`SELECT` tunggal, hanya tabel tenant `org_*`, `att_*`, `wf_*`; menolak mutasi, multi-statement, akses `sys_*`/`users`/`rbac_*` sensitif, dan wajib memakai koneksi `tenant` dengan batas baris & timeout).
+- **Isolasi Data Mutlak pada Text-to-Query:** Query yang dihasilkan AI wajib melewati validator SQL _read-only_ (`SELECT` tunggal, hanya tabel tenant `org_*`, `att_*`, `wf_*`; menolak mutasi, multi-statement, akses `sys_*`/`users`/`rbac_*` sensitif, dan wajib memakai koneksi `tenant` dengan batas baris & timeout).
 - **Thin Controller & OOP Service Layer:** Logika pemanggilan AI, guard kuota, validator SQL, job queue, dan kalkulasi skor berada di `app/Services/AI/` dan `app/Jobs/AI/`.
 - **1 Langkah per Giliran & Verifikasi Wajib:** Kerjakan tepat 1 langkah checklist per turn, pastikan `php artisan test --parallel --processes=4`, `npm run check:fix`, `npx tsc --noEmit`, `npm run build`, `phpstan analyse`, dan `pint --test` lulus sebelum mencatat `[x]` dan memperbarui `docs/CHANGELOG.md`.
 
@@ -48,8 +48,8 @@ Fokus: Menyiapkan infrastruktur AI multi-tenant yang aman terhadap kuota dan men
     - OOP Service `App\Services\AI\AiGatewayService`: memeriksa ketersediaan kuota tenant aktif, mencatat pemakaian token per fitur, dan menyediakan metode terstruktur untuk teks, JSON tervalidasi, dan vision/dokumen.
     - Unit & feature test penegakan batas kuota per tenant, pencatatan log ke Central DB, dan isolasi antar tenant.
 
-- [ ] **Langkah 11.2: Aktivasi Standalone Permission `leave.approve_all_units`**
-    - Perbarui `App\Services\Workflow\ApprovalExecutionService::canMemberActOnApproval()` dan `getInboxData()` agar pegawai/verifikator yang memiliki permission `leave.approve_all_units` dapat memproses persetujuan izin/cuti lintas semua unit (tetap memblokir *self-approval* dan tetap menghormati urutan `current_step`).
+- [x] **Langkah 11.2: Aktivasi Standalone Permission `leave.approve_all_units`**
+    - Perbarui `App\Services\Workflow\ApprovalExecutionService::canMemberActOnApproval()` dan `getInboxData()` agar pegawai/verifikator yang memiliki permission `leave.approve_all_units` dapat memproses persetujuan izin/cuti lintas semua unit (tetap memblokir _self-approval_ dan tetap menghormati urutan `current_step`).
     - Feature test verifikasi lintas unit untuk pemegang `leave.approve_all_units` vs penolakan untuk verifikator tanpa izin tersebut.
 
 ---
@@ -60,13 +60,13 @@ Fokus: Menilai risiko kecurangan presensi secara asinkron di background queue ta
 
 - [ ] **Langkah 12.1: Migrasi `att_fraud_assessments`, Service & Queued Job**
     - Migrasi Tenant DB: `att_fraud_assessments` (`attendance_id`, `member_id`, `risk_score`, `risk_level`, `signals_json`, `model_name`, `analyzed_at`, `review_status`, `reviewed_by_member_id`, `reviewed_at`, `review_notes`) & Model `AttendanceFraudAssessment`.
-    - OOP Service `App\Services\AI\AttendanceFraudScoringService`: menggabungkan sinyal heuristik (keteraturan jam absen mekanis berulang, anomali lokasi, durasi liveness terlalu seragam) dan analisis vision opsional foto selfie pada tenant disk (*screen moiré* & *scene check*) melalui `AiGatewayService`, lalu memperbarui `att_attendances.fraud_score`.
+    - OOP Service `App\Services\AI\AttendanceFraudScoringService`: menggabungkan sinyal heuristik (keteraturan jam absen mekanis berulang, anomali lokasi, durasi liveness terlalu seragam) dan analisis vision opsional foto selfie pada tenant disk (_screen moiré_ & _scene check_) melalui `AiGatewayService`, lalu memperbarui `att_attendances.fraud_score`.
     - Queued Job `App\Jobs\AI\AnalyzeAttendanceFraudJob` (menjaga konteks `stancl/tenancy`) yang di-dispatch dari `AttendanceCheckInService` saat check-in/out maupun `OfflineAttendanceSyncService`.
     - Unit & feature test dispatch job (`Queue::fake()`) serta eksekusi sinkron pada driver `mock` yang mengisi `fraud_score` dan `att_fraud_assessments`.
 
 - [ ] **Langkah 12.2: UI Skor Fraud & Tinjauan Admin pada Laporan Kehadiran**
     - FormRequest `ReviewFraudAssessmentRequest`, Thin Controller `FraudAssessmentController`, serta rute di `routes/tenant/attendance.php` (`GET /attendance/fraud-assessments`, `POST /attendance/fraud-assessments/{assessment}/review` berproteksi `permission:attendance.override`).
-    - Perluasan `AttendanceReportService` dan `resources/js/pages/tenant/attendance/reports/index.tsx`: menampilkan kolom/badge **Skor Risiko (`fraud_score`)** (`tabular-nums`), dialog rincian sinyal kecurangan, dan tombol tinjauan admin (*Konfirmasi Pelanggaran* / *False Positive*) yang tercatat ke `AuditTrailService`.
+    - Perluasan `AttendanceReportService` dan `resources/js/pages/tenant/attendance/reports/index.tsx`: menampilkan kolom/badge **Skor Risiko (`fraud_score`)** (`tabular-nums`), dialog rincian sinyal kecurangan, dan tombol tinjauan admin (_Konfirmasi Pelanggaran_ / _False Positive_) yang tercatat ke `AuditTrailService`.
     - Feature test proteksi permission, perubahan `review_status`, dan jejak audit.
 
 ---
@@ -103,7 +103,7 @@ Fokus: Menyediakan asisten perintah cepat bagi admin/pimpinan untuk membaca data
 
 - [ ] **Langkah 14.3: UI Global AI Command Bar (`Cmd+K`) & Integrasi Halaman Kebijakan**
     - Komponen React global (`resources/js/components/ai/command-bar.tsx` menggunakan `Command` / `Dialog` shadcn/ui): shortcut keyboard `Ctrl+K` / `Cmd+K` dan tombol pemicu di header sidebar (`resources/js/components/app-sidebar-header.tsx`) yang hanya tampil jika `can('ai.command_bar.use')`.
-    - Menyediakan 2 tab fungsional: **Tanya Data** (*Text-to-Query* dengan tabel hasil `tabular-nums`, pratinjau SQL *read-only*, empty/loading/error state) dan **Draf Kebijakan** (*Text-to-Policy* dengan pratinjau aturan + tombol **Buka di Form Kebijakan** ke `/policies` membawa draf awal).
+    - Menyediakan 2 tab fungsional: **Tanya Data** (_Text-to-Query_ dengan tabel hasil `tabular-nums`, pratinjau SQL _read-only_, empty/loading/error state) dan **Draf Kebijakan** (_Text-to-Policy_ dengan pratinjau aturan + tombol **Buka di Form Kebijakan** ke `/policies` membawa draf awal).
     - Pembaruan `resources/js/pages/tenant/attendance/policies/index.tsx` untuk menerima draf kebijakan dari Command Bar ke dialog buat kebijakan baru.
 
 ---

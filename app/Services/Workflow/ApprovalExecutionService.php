@@ -31,6 +31,8 @@ use Illuminate\Validation\ValidationException;
 
 class ApprovalExecutionService
 {
+    public const APPROVE_ALL_UNITS_PERMISSION = 'leave.approve_all_units';
+
     public function __construct(
         private readonly WorkflowDefinitionService $workflowDefinitionService,
         private readonly PolicyManagementService $policyManagementService,
@@ -817,12 +819,17 @@ class ApprovalExecutionService
      * @return array{
      *     authorized: bool,
      *     via_delegation: bool,
+     *     via_all_units_permission: bool,
      *     delegation: Delegation|null,
      *     reason: string|null,
      * }
      */
-    public function canMemberActOnApproval(Member $actor, Approval $approval, ?CarbonInterface $at = null): array
-    {
+    public function canMemberActOnApproval(
+        Member $actor,
+        Approval $approval,
+        ?CarbonInterface $at = null,
+        ?bool $hasApproveAllUnitsPermission = null,
+    ): array {
         if (! $actor->is_active || $actor->status !== 'active') {
             return $this->deny('Keanggotaan Anda tidak aktif pada instansi ini.');
         }
@@ -858,7 +865,34 @@ class ApprovalExecutionService
             $targetUnitId = null;
         }
 
-        return $this->resolveStepAuthorization($actor, $approval, $targetUnitId, $point);
+        $authorization = $this->resolveStepAuthorization($actor, $approval, $targetUnitId, $point);
+
+        if ($authorization['authorized']) {
+            return $authorization;
+        }
+
+        $canApproveAllUnits = $hasApproveAllUnitsPermission ?? $this->memberCanApproveAllUnits($actor);
+
+        if ($approvable instanceof LeaveRequest && $canApproveAllUnits) {
+            return $this->allowViaAllUnitsPermission();
+        }
+
+        return $authorization;
+    }
+
+    public function memberCanApproveAllUnits(Member $member, ?User $actorUser = null): bool
+    {
+        $user = $actorUser;
+
+        if (! $user instanceof User && $member->global_user_id > 0) {
+            $user = User::query()->find($member->global_user_id);
+        }
+
+        if (! $user instanceof User) {
+            return false;
+        }
+
+        return $user->can(self::APPROVE_ALL_UNITS_PERMISSION);
     }
 
     /**
@@ -900,6 +934,7 @@ class ApprovalExecutionService
         }
 
         $actor->loadMissing('unit:id,name,code');
+        $canApproveAllUnits = $this->memberCanApproveAllUnits($actor);
 
         $pendingCandidates = Approval::query()
             ->where('status', Approval::STATUS_PENDING)
@@ -914,12 +949,12 @@ class ApprovalExecutionService
 
         $this->loadLeaveApprovableRelations($pendingCandidates);
 
-        /** @var array<int, array{approval: Approval, via_delegation: bool, delegation: Delegation|null}> $actionablePending */
+        /** @var array<int, array{approval: Approval, via_delegation: bool, via_all_units_permission: bool, delegation: Delegation|null}> $actionablePending */
         $actionablePending = [];
         $delegatedPendingCount = 0;
 
         foreach ($pendingCandidates as $candidate) {
-            $auth = $this->canMemberActOnApproval($actor, $candidate, $point);
+            $auth = $this->canMemberActOnApproval($actor, $candidate, $point, $canApproveAllUnits);
             if (! $auth['authorized']) {
                 continue;
             }
@@ -931,6 +966,7 @@ class ApprovalExecutionService
             $actionablePending[] = [
                 'approval' => $candidate,
                 'via_delegation' => $auth['via_delegation'],
+                'via_all_units_permission' => $auth['via_all_units_permission'],
                 'delegation' => $auth['delegation'],
             ];
         }
@@ -958,12 +994,14 @@ class ApprovalExecutionService
                 $approval->delegation instanceof Delegation,
                 $approval->delegation,
                 false,
+                false,
             ))->values()->all()
             : array_map(fn (array $entry): array => $this->formatInboxApproval(
                 $entry['approval'],
                 $entry['via_delegation'],
                 $entry['delegation'],
                 true,
+                $entry['via_all_units_permission'],
             ), $actionablePending);
 
         if ($requestType !== null && $requestType !== 'all') {
@@ -1014,6 +1052,7 @@ class ApprovalExecutionService
                 'nip' => $actor->nip,
                 'position' => $actor->position,
                 'unit_name' => $actor->unit?->name,
+                'can_approve_all_units' => $canApproveAllUnits,
             ],
             'items' => $items,
             'summary' => [
@@ -1476,6 +1515,7 @@ class ApprovalExecutionService
      * @return array{
      *     authorized: bool,
      *     via_delegation: bool,
+     *     via_all_units_permission: bool,
      *     delegation: Delegation|null,
      *     reason: string|null,
      * }
@@ -1556,6 +1596,7 @@ class ApprovalExecutionService
      * @return array{
      *     authorized: bool,
      *     via_delegation: bool,
+     *     via_all_units_permission: bool,
      *     delegation: Delegation|null,
      *     reason: string|null,
      * }
@@ -1751,6 +1792,7 @@ class ApprovalExecutionService
      * @return array{
      *     authorized: bool,
      *     via_delegation: bool,
+     *     via_all_units_permission: bool,
      *     delegation: Delegation|null,
      *     reason: string|null,
      * }
@@ -1760,6 +1802,7 @@ class ApprovalExecutionService
         return [
             'authorized' => true,
             'via_delegation' => false,
+            'via_all_units_permission' => false,
             'delegation' => null,
             'reason' => null,
         ];
@@ -1769,6 +1812,7 @@ class ApprovalExecutionService
      * @return array{
      *     authorized: bool,
      *     via_delegation: bool,
+     *     via_all_units_permission: bool,
      *     delegation: Delegation|null,
      *     reason: string|null,
      * }
@@ -1778,6 +1822,7 @@ class ApprovalExecutionService
         return [
             'authorized' => true,
             'via_delegation' => true,
+            'via_all_units_permission' => false,
             'delegation' => $delegation,
             'reason' => null,
         ];
@@ -1787,6 +1832,27 @@ class ApprovalExecutionService
      * @return array{
      *     authorized: bool,
      *     via_delegation: bool,
+     *     via_all_units_permission: bool,
+     *     delegation: Delegation|null,
+     *     reason: string|null,
+     * }
+     */
+    private function allowViaAllUnitsPermission(): array
+    {
+        return [
+            'authorized' => true,
+            'via_delegation' => false,
+            'via_all_units_permission' => true,
+            'delegation' => null,
+            'reason' => null,
+        ];
+    }
+
+    /**
+     * @return array{
+     *     authorized: bool,
+     *     via_delegation: bool,
+     *     via_all_units_permission: bool,
      *     delegation: Delegation|null,
      *     reason: string|null,
      * }
@@ -1796,6 +1862,7 @@ class ApprovalExecutionService
         return [
             'authorized' => false,
             'via_delegation' => false,
+            'via_all_units_permission' => false,
             'delegation' => null,
             'reason' => $reason,
         ];
@@ -1865,6 +1932,7 @@ class ApprovalExecutionService
         bool $viaDelegation,
         ?Delegation $delegation,
         bool $canAct,
+        bool $viaAllUnitsPermission = false,
     ): array {
         $approvable = $approval->approvable;
 
@@ -1887,6 +1955,7 @@ class ApprovalExecutionService
                 'acted_at' => $approval->acted_at?->toIso8601String(),
                 'can_act' => $canAct,
                 'via_delegation' => $viaDelegation,
+                'via_all_units_permission' => $viaAllUnitsPermission,
                 'delegation_from_name' => $delegation instanceof Delegation ? $delegation->fromMember->name : null,
                 'approvable_kind' => 'overtime',
                 'overtime_request' => $formattedOvertime,
@@ -1936,6 +2005,7 @@ class ApprovalExecutionService
                 'acted_at' => $approval->acted_at?->toIso8601String(),
                 'can_act' => $canAct,
                 'via_delegation' => $viaDelegation,
+                'via_all_units_permission' => $viaAllUnitsPermission,
                 'delegation_from_name' => $delegation instanceof Delegation ? $delegation->fromMember->name : null,
                 'approvable_kind' => 'attendance_correction',
                 'correction_request' => $formattedCorrection,
@@ -1974,6 +2044,7 @@ class ApprovalExecutionService
             'acted_at' => $approval->acted_at?->toIso8601String(),
             'can_act' => $canAct,
             'via_delegation' => $viaDelegation,
+            'via_all_units_permission' => $viaAllUnitsPermission,
             'delegation_from_name' => $delegation instanceof Delegation ? $delegation->fromMember->name : null,
             'approvable_kind' => 'leave',
             'leave_request' => $this->formatLeaveRequest($leave),

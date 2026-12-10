@@ -669,3 +669,168 @@ it('only enforces custom fields scoped to the selected leave request type during
         ])
         ->assertSessionHasErrors(['custom_data.nomor_spt']);
 });
+
+it('allows cross-unit leave approval with leave.approve_all_units while enforcing step order and blocking self-approval', function () use (&$createdTenants) {
+    $tenant = createApprovalExecTenant($createdTenants, 'apall');
+    $baseUrl = "http://{$tenant->slug}.presentify.test";
+
+    tenancy()->initialize($tenant);
+    $rootUnit = Unit::query()->create(['name' => 'Sekretariat Daerah', 'code' => 'SETDA', 'is_active' => true]);
+    $unitA = Unit::query()->create(['name' => 'Bidang Aset', 'code' => 'ASET', 'parent_id' => $rootUnit->id, 'is_active' => true]);
+    $unitB = Unit::query()->create(['name' => 'Bidang Keuangan', 'code' => 'KEU', 'parent_id' => $rootUnit->id, 'is_active' => true]);
+    tenancy()->end();
+
+    $kadis = attachApprovalMember($tenant, 'Sekretaris Daerah', 'verifier', $rootUnit);
+    $kabidA = attachApprovalMember($tenant, 'Kepala Bidang Aset', 'verifier', $unitA);
+    $regularVerifierB = attachApprovalMember($tenant, 'Verifikator Biasa Keuangan', 'verifier', $unitB);
+    $crossUnitVerifierB = attachApprovalMember($tenant, 'Verifikator Lintas Unit', 'verifier', $unitB);
+    $staffA = attachApprovalMember($tenant, 'Staf Aset', 'member', $unitA);
+
+    tenancy()->initialize($tenant);
+    $rootUnit->update(['leader_member_id' => $kadis['member']->id]);
+    $unitA->update(['leader_member_id' => $kabidA['member']->id]);
+    $unitB->update(['leader_member_id' => $regularVerifierB['member']->id]);
+
+    $crossUnitVerifierB['user']->givePermissionTo(ApprovalExecutionService::APPROVE_ALL_UNITS_PERMISSION);
+    app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+    Workflow::query()->create([
+        'name' => 'Alur Cuti Lintas Unit 2 Tahap',
+        'code' => 'WF-ALLUNIT',
+        'target_type' => Workflow::TARGET_LEAVE_REQUEST,
+        'steps_json' => [
+            [
+                'step' => 1,
+                'name' => 'Persetujuan Atasan Unit',
+                'approver_type' => Workflow::APPROVER_UNIT_LEADER,
+                'allow_delegation' => false,
+                'auto_skip_if_requester_is_approver' => false,
+            ],
+            [
+                'step' => 2,
+                'name' => 'Persetujuan Pimpinan Induk',
+                'approver_type' => Workflow::APPROVER_PARENT_UNIT_LEADER,
+                'allow_delegation' => false,
+                'auto_skip_if_requester_is_approver' => false,
+            ],
+        ],
+        'priority' => 10,
+        'is_default' => true,
+        'is_active' => true,
+    ]);
+
+    /** @var ApprovalExecutionService $engine */
+    $engine = app(ApprovalExecutionService::class);
+
+    $leaveUnitA = $engine->submitLeaveRequest($staffA['member'], [
+        'request_type' => LeaveRequest::TYPE_LEAVE,
+        'start_date' => '2026-12-14',
+        'end_date' => '2026-12-15',
+        'reason' => 'Cuti tahunan keperluan keluarga.',
+    ]);
+
+    $ownLeave = $engine->submitLeaveRequest($crossUnitVerifierB['member'], [
+        'request_type' => LeaveRequest::TYPE_PERMIT,
+        'start_date' => '2026-12-18',
+        'end_date' => '2026-12-18',
+        'reason' => 'Izin pengurusan dokumen pribadi.',
+    ]);
+
+    $step1A = $leaveUnitA->approvals()->where('step_order', 1)->firstOrFail();
+    $step2A = $leaveUnitA->approvals()->where('step_order', 2)->firstOrFail();
+    $ownStep1 = $ownLeave->approvals()->where('step_order', 1)->firstOrFail();
+
+    // Regular verifier in Unit B (without leave.approve_all_units) is denied for Unit A's leave.
+    expect($engine->canMemberActOnApproval($regularVerifierB['member'], $step1A)['authorized'])->toBeFalse();
+
+    // Cross-unit verifier CAN act on active Step 1, CANNOT skip to Step 2, and CANNOT self-approve own request.
+    $authStep1 = $engine->canMemberActOnApproval($crossUnitVerifierB['member'], $step1A);
+    expect($authStep1['authorized'])->toBeTrue()
+        ->and($authStep1['via_all_units_permission'])->toBeTrue()
+        ->and($authStep1['via_delegation'])->toBeFalse();
+
+    expect($engine->canMemberActOnApproval($crossUnitVerifierB['member'], $step2A)['authorized'])->toBeFalse();
+    expect($engine->canMemberActOnApproval($crossUnitVerifierB['member'], $ownStep1)['authorized'])->toBeFalse();
+    tenancy()->end();
+
+    // Regular verifier in Unit B does not see Unit A's leave in inbox and is rejected over HTTP.
+    $this->actingAs($regularVerifierB['user'])
+        ->withoutMiddleware(ScopeSessions::class)
+        ->get("{$baseUrl}/approvals")
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('tenant/workflow/approvals/index')
+            ->has('items', 1)
+            ->where('items.0.id', $ownStep1->id)
+        );
+
+    $this->actingAs($regularVerifierB['user'])
+        ->withoutMiddleware(ScopeSessions::class)
+        ->post("{$baseUrl}/approvals/{$step1A->id}/decide", [
+            'action' => 'approve',
+        ])
+        ->assertSessionHasErrors(['decision']);
+
+    // Cross-unit verifier sees ONLY active Step 1 of Unit A in inbox (not Step 2 and not own request).
+    $this->actingAs($crossUnitVerifierB['user'])
+        ->withoutMiddleware(ScopeSessions::class)
+        ->get("{$baseUrl}/approvals")
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('tenant/workflow/approvals/index')
+            ->where('currentMember.can_approve_all_units', true)
+            ->has('items', 1)
+            ->where('items.0.id', $step1A->id)
+            ->where('items.0.via_all_units_permission', true)
+            ->where('summary.pending_count', 1)
+        );
+
+    // Skipping to Step 2 while Step 1 is pending must fail even with leave.approve_all_units.
+    $this->actingAs($crossUnitVerifierB['user'])
+        ->withoutMiddleware(ScopeSessions::class)
+        ->post("{$baseUrl}/approvals/{$step2A->id}/decide", [
+            'action' => 'approve',
+        ])
+        ->assertSessionHasErrors(['decision']);
+
+    // Self-approval must still fail even with leave.approve_all_units.
+    $this->actingAs($crossUnitVerifierB['user'])
+        ->withoutMiddleware(ScopeSessions::class)
+        ->post("{$baseUrl}/approvals/{$ownStep1->id}/decide", [
+            'action' => 'approve',
+        ])
+        ->assertSessionHasErrors(['decision']);
+
+    // Cross-unit verifier approves Step 1 -> advances to Step 2.
+    $this->actingAs($crossUnitVerifierB['user'])
+        ->withoutMiddleware(ScopeSessions::class)
+        ->post("{$baseUrl}/approvals/{$step1A->id}/decide", [
+            'action' => 'approve',
+            'decision_notes' => 'Disetujui lintas unit tahap 1.',
+        ])
+        ->assertRedirect("{$baseUrl}/approvals");
+
+    tenancy()->initialize($tenant);
+    $leaveUnitA->refresh();
+    expect($leaveUnitA->current_step)->toBe(2)
+        ->and($leaveUnitA->status)->toBe(LeaveRequest::STATUS_PENDING);
+    tenancy()->end();
+
+    // Cross-unit verifier approves Step 2 -> completes leave request.
+    $this->actingAs($crossUnitVerifierB['user'])
+        ->withoutMiddleware(ScopeSessions::class)
+        ->post("{$baseUrl}/approvals/{$step2A->id}/decide", [
+            'action' => 'approve',
+            'decision_notes' => 'Disetujui lintas unit tahap akhir.',
+        ])
+        ->assertRedirect("{$baseUrl}/approvals");
+
+    tenancy()->initialize($tenant);
+    $leaveUnitA->refresh();
+    $step1A->refresh();
+    $step2A->refresh();
+    expect($leaveUnitA->status)->toBe(LeaveRequest::STATUS_APPROVED)
+        ->and($step1A->acted_by_member_id)->toBe($crossUnitVerifierB['member']->id)
+        ->and($step2A->acted_by_member_id)->toBe($crossUnitVerifierB['member']->id);
+    tenancy()->end();
+});

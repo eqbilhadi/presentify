@@ -439,8 +439,8 @@ export default function OvertimeRequestsIndexPage({
                                                     <Badge variant="secondary">
                                                         {
                                                             OVERTIME_TYPE_LABELS[
-                                                            item
-                                                                .overtime_type
+                                                                item
+                                                                    .overtime_type
                                                             ]
                                                         }
                                                     </Badge>
@@ -458,7 +458,7 @@ export default function OvertimeRequestsIndexPage({
                                                     {item.end_time} (
                                                     {formatDuration(
                                                         item.approved_minutes ??
-                                                        item.duration_minutes,
+                                                            item.duration_minutes,
                                                     )}
                                                     )
                                                     {item.workflow_name
@@ -505,13 +505,13 @@ export default function OvertimeRequestsIndexPage({
                                                         className="flex items-center gap-1.5 rounded-md border border-border bg-muted/30 px-2.5 py-1 text-xs"
                                                     >
                                                         {step.status ===
-                                                            'approved' ? (
+                                                        'approved' ? (
                                                             <CheckCircle2
                                                                 className="size-3.5 text-emerald-600"
                                                                 aria-hidden="true"
                                                             />
                                                         ) : step.status ===
-                                                            'rejected' ? (
+                                                          'rejected' ? (
                                                             <XCircle
                                                                 className="size-3.5 text-rose-600"
                                                                 aria-hidden="true"
@@ -530,7 +530,7 @@ export default function OvertimeRequestsIndexPage({
                                                             (
                                                             {
                                                                 STEP_STATUS_LABELS[
-                                                                step.status
+                                                                    step.status
                                                                 ]
                                                             }
                                                             )
@@ -723,8 +723,8 @@ export default function OvertimeRequestsIndexPage({
                             <span className="font-medium text-foreground">
                                 {cancellingItem
                                     ? formatDateLabel(
-                                        cancellingItem.overtime_date,
-                                    )
+                                          cancellingItem.overtime_date,
+                                      )
                                     : ''}
                             </span>{' '}
                             akan dibatalkan dan dihapus dari antrean persetujuan

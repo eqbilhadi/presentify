@@ -60,10 +60,6 @@ class TenantRolesAndPermissionsSeeder extends Seeder
         $roles['superadmin_saas']->permissions()->syncWithoutDetaching($allIds);
         $roles['admin_tenant']->permissions()->syncWithoutDetaching($allIds);
 
-        $roles['verifier']->permissions()->syncWithoutDetaching([
-            $permissionIdsByName['leave.approve_all_units'],
-        ]);
-
         $roles['kiosk']->permissions()->syncWithoutDetaching([
             $permissionIdsByName['kiosk.qr.display'],
             $permissionIdsByName['kiosk.scan'],

@@ -8,6 +8,17 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ### 2026-12-10
 
+#### Ditambah — Langkah 11.2: Aktivasi Standalone Permission `leave.approve_all_units` (Selesai Milestone 11)
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **199 passed (2349 assertions)** (`129.31 detik`); `./vendor/bin/pint --test` & `./vendor/bin/phpstan analyse` (berkas Langkah 11.2) -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (122 file)**; `npx tsc --noEmit` -> **0 error**; `npm run build` (`vp build`) -> **2420 modul (0 error)**.
+
+- **Otorisasi Lintas Unit & Inbox Persetujuan (`app/Services/Workflow/ApprovalExecutionService.php`, `resources/js/types/workflow.ts`):**
+    - Menambahkan konstanta `APPROVE_ALL_UNITS_PERMISSION = 'leave.approve_all_units'` dan helper `memberCanApproveAllUnits()` menggunakan evaluasi permission Spatie pada akun `User` tenant-aware.
+    - Memperbarui `canMemberActOnApproval()` agar verifikator/pegawai yang memiliki izin `leave.approve_all_units` dapat memproses langkah aktif (`current_step`) pengajuan izin/cuti (`LeaveRequest`) lintas semua unit dengan flag `via_all_units_permission = true`, sembari tetap memblokir *self-approval*, pengajuan non-pending, dan lompatan urutan step.
+    - Memperbarui `getInboxData()` untuk menyelesaikan izin `leave.approve_all_units` sekali per pemuatan inbox (mencegah query berulang), menyertakan `current_member.can_approve_all_units` serta `via_all_units_permission` pada setiap item antrean.
+- **Penyelarasan Default Role Seeder (`database/seeders/TenantRolesAndPermissionsSeeder.php`):** Memastikan peran bawaan `verifier` tetap terbatas pada lingkup unit dan delegasi aktif sesuai PRD §3.1, sementara `leave.approve_all_units` tetap diberikan ke `superadmin_saas` dan `admin_tenant` serta dapat ditugaskan secara eksplisit ke peran kustom/verifikator lintas unit.
+- **Feature Tests (`tests/Feature/Workflow/ApprovalExecutionTest.php`):** Menambahkan pengujian end-to-end pemrosesan persetujuan izin/cuti lintas unit bagi pemegang `leave.approve_all_units`, penolakan untuk verifikator biasa tanpa izin tersebut, penegakan urutan `current_step`, serta pemblokiran *self-approval*.
+
 #### Ditambah — Langkah 11.1: Konfigurasi AI Gateway, Kuota Token & Logging (`sys_ai_*`)
 
 **Verifikasi:** `php artisan test --parallel --processes=4` -> **198 passed (2298 assertions)** (`72.70 detik`); `./vendor/bin/pint --test` (berkas Langkah 11.1) -> **0 error**; `./vendor/bin/phpstan analyse` (berkas Langkah 11.1) -> **0 error** (`4` error pra-eksis pada `SendOtpRequest`, `VerifyOtpRequest`, `OtpCodeNotification`); `npx tsc --noEmit` -> **0 error**; `npm run build` (`vp build`) -> **2420 modul (0 error)**.
