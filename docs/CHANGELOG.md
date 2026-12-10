@@ -4,6 +4,19 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ---
 
+## [Unreleased] — Fase 3: Integrasi AI Asinkron & Command Bar
+
+### 2026-12-10
+
+#### Ditambah — Langkah 11.1: Konfigurasi AI Gateway, Kuota Token & Logging (`sys_ai_*`)
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **198 passed (2298 assertions)** (`72.70 detik`); `./vendor/bin/pint --test` (berkas Langkah 11.1) -> **0 error**; `./vendor/bin/phpstan analyse` (berkas Langkah 11.1) -> **0 error** (`4` error pra-eksis pada `SendOtpRequest`, `VerifyOtpRequest`, `OtpCodeNotification`); `npx tsc --noEmit` -> **0 error**; `npm run build` (`vp build`) -> **2420 modul (0 error)**.
+
+- **Konfigurasi AI (`config/ai.php`, `phpunit.xml`):** Menambahkan abstraksi driver `gemini`, `openai_compatible`, dan `mock` deterministik (aktif default pada lingkungan pengujian via `AI_DRIVER=mock`), batas kuota token bulanan default (`500000`), timeout HTTP, serta daftar fitur terdaftar (`fraud_scoring`, `ocr_document`, `command_bar`, `policy_draft`).
+- **Migrasi Central DB & Model (`database/migrations/2026_12_10_000001_create_sys_ai_quotas_table.php`, `2026_12_10_000002_create_sys_ai_usage_logs_table.php`, `app/Models/AiQuota.php`, `app/Models/AiUsageLog.php`, `app/Models/Tenant.php`):** Menambahkan tabel Central DB `sys_ai_quotas` (`tenant_id`, `period_month`, `monthly_token_limit`, `tokens_used`, `is_enabled`) dan `sys_ai_usage_logs` (`tenant_id`, `user_id`, `feature`, `model`, `prompt_tokens`, `completion_tokens`, `latency_ms`, `status`, `error_message`) menggunakan trait `CentralConnection`.
+- **OOP Service Layer & Driver AI (`app/Services/AI/AiGatewayService.php`, `Contracts/AiDriverInterface.php`, `Data/AiResponse.php`, `Drivers/*`, `Exceptions/*`):** Mengimplementasikan `AiGatewayService` dengan pemeriksaan kuota per tenant & periode bulan, pencatatan atomik pemakaian token (`increment('tokens_used')`) dan log ke Central DB untuk status `success`, `failed`, maupun `quota_exceeded`, serta metode `generateText()`, `generateJson()` (dengan validasi schema `required`), dan `analyzeVision()`.
+- **Unit & Feature Tests (`tests/Unit/AI/AiGatewayDriverTest.php`, `tests/Feature/AI/AiGatewayQuotaAndLoggingTest.php`):** Menguji resolusi driver (`mock`, `gemini`, `openai_compatible`), respons deterministik & HTTP fake, penegakan kuota per tenant, pencatatan log ke Central DB dari dalam konteks tenant, validasi schema JSON, dan isolasi kuota antar tenant.
+
 ## [Unreleased] — Fase 2: Smart Integrity, Offline-First & Mode Kiosk
 
 ### 2026-12-08

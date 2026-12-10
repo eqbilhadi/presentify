@@ -42,7 +42,7 @@ Fase 3 menambahkan kapabilitas kecerdasan praktis berbiaya efisien di atas fonda
 
 Fokus: Menyiapkan infrastruktur AI multi-tenant yang aman terhadap kuota dan menyelesaikan izin verifikator lintas unit.
 
-- [ ] **Langkah 11.1: Konfigurasi AI Gateway, Kuota Token & Logging (`sys_ai_*`)**
+- [x] **Langkah 11.1: Konfigurasi AI Gateway, Kuota Token & Logging (`sys_ai_*`)**
     - Konfigurasi `config/ai.php` dengan abstraksi driver (`gemini`, `openai_compatible`, dan `mock` deterministik untuk pengujian tanpa akses internet).
     - Migrasi Central DB: `sys_ai_quotas` & `sys_ai_usage_logs` beserta Model Eloquent ber-`CentralConnection` (`AiQuota`, `AiUsageLog`).
     - OOP Service `App\Services\AI\AiGatewayService`: memeriksa ketersediaan kuota tenant aktif, mencatat pemakaian token per fitur, dan menyediakan metode terstruktur untuk teks, JSON tervalidasi, dan vision/dokumen.

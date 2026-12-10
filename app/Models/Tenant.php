@@ -88,6 +88,22 @@ class Tenant extends BaseTenant implements TenantWithDatabase
         return $this->hasMany(TenantUser::class);
     }
 
+    /**
+     * @return HasMany<AiQuota, $this>
+     */
+    public function aiQuotas(): HasMany
+    {
+        return $this->hasMany(AiQuota::class, 'tenant_id');
+    }
+
+    /**
+     * @return HasMany<AiUsageLog, $this>
+     */
+    public function aiUsageLogs(): HasMany
+    {
+        return $this->hasMany(AiUsageLog::class, 'tenant_id');
+    }
+
     public function logoUrl(): ?string
     {
         return $this->resolveBrandingAssetUrl($this->logo_path);
