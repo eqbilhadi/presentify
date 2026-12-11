@@ -12,6 +12,7 @@ Fase 3 menambahkan kapabilitas kecerdasan praktis berbiaya efisien di atas fonda
 2. **AI Fraud Scoring Asinkron (PRD F3.1):** Analisis asinkron berbasis Laravel Queue untuk menilai risiko kecurangan presensi (_screen moiré_, kesesuaian latar belakang lokasi / _scene check_, dan pola waktu absen mekanis berulang) dengan tinjauan admin yang tercatat di audit trail.
 3. **AI OCR + Validator Surat (PRD F3.2):** Unggahan surat dokter, surat izin, atau SPT dengan ekstraksi otomatis data ke form React (_auto-fill_) serta validasi kecocokan tanggal surat terhadap rentang pengajuan di `att_leave_requests`.
 4. **AI Command Bar `Cmd+K` (PRD F3.3):** Antarmuka `Command` shadcn/ui yang terlindungi `ai.command_bar.use` untuk **Text-to-Query** (eksekusi query _read-only_ terisolasi per database tenant) dan **Text-to-Policy** (penyusunan draf `att_policies.rules_json` dari instruksi bahasa natural).
+5. **Panel Monitoring & Pengaturan Kuota AI Tenant (PRD F3.4):** Antarmuka Central Superadmin di domain Central untuk memantau penggunaan token AI per instansi, riwayat log pemakaian per fitur (`sys_ai_usage_logs`), serta mengatur batas kuota bulanan dan status aktif layanan AI per tenant (`sys_ai_quotas`).
 
 ---
 
@@ -28,7 +29,7 @@ Fase 3 menambahkan kapabilitas kecerdasan praktis berbiaya efisien di atas fonda
 
 ### 2.2 Arsitektur 3-Layer Routing, Keamanan AI & Eksekusi
 
-- **Routing Flat 1-Level:** Endpoint AI ditempatkan pada `routes/central/tenancy.php` (kuota AI tenant), `routes/tenant/ai.php` (Command Bar & Text-to-Policy), dan `routes/tenant/attendance.php` (fraud assessment & OCR), tanpa `Route::domain()` dan maksimal 1 level folder.
+- **Routing Flat 1-Level:** Endpoint AI ditempatkan pada `routes/central/tenancy.php` (panel monitoring & pengaturan kuota AI tenant di Central), `routes/tenant/ai.php` (Command Bar & Text-to-Policy), dan `routes/tenant/attendance.php` (fraud assessment & OCR), tanpa `Route::domain()` dan maksimal 1 level folder.
 - **Proteksi Route Eksplisit:** Seluruh endpoint Command Bar dilindungi middleware Spatie `permission:ai.command_bar.use`; tinjauan fraud memakai `permission:attendance.override`; pratinjau OCR memakai `permission:leaves.create`.
 - **Isolasi Data Mutlak pada Text-to-Query:** Query yang dihasilkan AI wajib melewati validator SQL _read-only_ (`SELECT` tunggal, hanya tabel tenant `org_*`, `att_*`, `wf_*`; menolak mutasi, multi-statement, akses `sys_*`/`users`/`rbac_*` sensitif, dan wajib memakai koneksi `tenant` dengan batas baris & timeout).
 - **Thin Controller & OOP Service Layer:** Logika pemanggilan AI, guard kuota, validator SQL, job queue, dan kalkulasi skor berada di `app/Services/AI/` dan `app/Jobs/AI/`.
@@ -58,13 +59,13 @@ Fokus: Menyiapkan infrastruktur AI multi-tenant yang aman terhadap kuota dan men
 
 Fokus: Menilai risiko kecurangan presensi secara asinkron di background queue tanpa memperlambat proses check-in/out.
 
-- [ ] **Langkah 12.1: Migrasi `att_fraud_assessments`, Service & Queued Job**
+- [x] **Langkah 12.1: Migrasi `att_fraud_assessments`, Service & Queued Job**
     - Migrasi Tenant DB: `att_fraud_assessments` (`attendance_id`, `member_id`, `risk_score`, `risk_level`, `signals_json`, `model_name`, `analyzed_at`, `review_status`, `reviewed_by_member_id`, `reviewed_at`, `review_notes`) & Model `AttendanceFraudAssessment`.
     - OOP Service `App\Services\AI\AttendanceFraudScoringService`: menggabungkan sinyal heuristik (keteraturan jam absen mekanis berulang, anomali lokasi, durasi liveness terlalu seragam) dan analisis vision opsional foto selfie pada tenant disk (_screen moiré_ & _scene check_) melalui `AiGatewayService`, lalu memperbarui `att_attendances.fraud_score`.
     - Queued Job `App\Jobs\AI\AnalyzeAttendanceFraudJob` (menjaga konteks `stancl/tenancy`) yang di-dispatch dari `AttendanceCheckInService` saat check-in/out maupun `OfflineAttendanceSyncService`.
     - Unit & feature test dispatch job (`Queue::fake()`) serta eksekusi sinkron pada driver `mock` yang mengisi `fraud_score` dan `att_fraud_assessments`.
 
-- [ ] **Langkah 12.2: UI Skor Fraud & Tinjauan Admin pada Laporan Kehadiran**
+- [x] **Langkah 12.2: UI Skor Fraud & Tinjauan Admin pada Laporan Kehadiran**
     - FormRequest `ReviewFraudAssessmentRequest`, Thin Controller `FraudAssessmentController`, serta rute di `routes/tenant/attendance.php` (`GET /attendance/fraud-assessments`, `POST /attendance/fraud-assessments/{assessment}/review` berproteksi `permission:attendance.override`).
     - Perluasan `AttendanceReportService` dan `resources/js/pages/tenant/attendance/reports/index.tsx`: menampilkan kolom/badge **Skor Risiko (`fraud_score`)** (`tabular-nums`), dialog rincian sinyal kecurangan, dan tombol tinjauan admin (_Konfirmasi Pelanggaran_ / _False Positive_) yang tercatat ke `AuditTrailService`.
     - Feature test proteksi permission, perubahan `review_status`, dan jejak audit.
@@ -105,6 +106,24 @@ Fokus: Menyediakan asisten perintah cepat bagi admin/pimpinan untuk membaca data
     - Komponen React global (`resources/js/components/ai/command-bar.tsx` menggunakan `Command` / `Dialog` shadcn/ui): shortcut keyboard `Ctrl+K` / `Cmd+K` dan tombol pemicu di header sidebar (`resources/js/components/app-sidebar-header.tsx`) yang hanya tampil jika `can('ai.command_bar.use')`.
     - Menyediakan 2 tab fungsional: **Tanya Data** (_Text-to-Query_ dengan tabel hasil `tabular-nums`, pratinjau SQL _read-only_, empty/loading/error state) dan **Draf Kebijakan** (_Text-to-Policy_ dengan pratinjau aturan + tombol **Buka di Form Kebijakan** ke `/policies` membawa draf awal).
     - Pembaruan `resources/js/pages/tenant/attendance/policies/index.tsx` untuk menerima draf kebijakan dari Command Bar ke dialog buat kebijakan baru.
+
+---
+
+### Milestone 15: Panel Monitoring & Pengaturan Kuota AI Tenant (PRD F3.4 — Central Superadmin)
+
+Fokus: Memberikan visibilitas penuh dan kendali batas kuota token AI per instansi kepada Superadmin SaaS di domain Central tanpa menyentuh database tenant.
+
+- [ ] **Langkah 15.1: Backend Monitoring & Pengaturan Kuota AI Tenant (Central DB)**
+    - OOP Service `App\Services\AI\CentralAiQuotaManagementService`: agregasi kuota bulanan (`sys_ai_quotas`) lintas seluruh tenant (`sys_tenants`), statistik pemakaian & rincian log per fitur/status (`sys_ai_usage_logs`), serta pembaruan `monthly_token_limit` dan `is_enabled` (termasuk reset/penyesuaian kuota periode aktif).
+    - FormRequest `UpdateTenantAiQuotaRequest`, Thin Controller `App\Http\Controllers\Central\AiQuotaController` (`index`, `update`), dan rute 1-level di `routes/central/tenancy.php` (`GET /ai-quotas` berproteksi `permission:tenants.view`, `PATCH /ai-quotas/{tenant}` berproteksi `permission:tenants.update`).
+    - Feature test isolasi domain (404 di subdomain tenant), proteksi permission Central (`403` untuk non-Superadmin), pembaruan batas kuota & toggle status AI tenant, serta filter log pemakaian.
+
+- [ ] **Langkah 15.2: UI Panel Monitoring & Pengaturan Kuota AI Tenant (Central React)**
+    - Perbarui `CentralMenuSeeder` untuk menambahkan menu `Kuota AI Tenant` (`/ai-quotas`, `permission_prefix: 'tenants'` atau sub-menu di bawah `Manajemen Tenant`).
+    - Frontend React (`resources/js/pages/central/ai-quotas/index.tsx`, shadcn/ui + Wayfinder):
+        - Ringkasan metrik agregat (`tabular-nums`: total token terpakai bulan ini, jumlah tenant aktif AI, jumlah tenant mendekati/melebihi batas, total request gagal/quota exceeded).
+        - Filter periode bulan (`YYYY-MM`), pencarian instansi, serta tabel kuota per tenant (progress bar pemakaian terhadap `monthly_token_limit`, sisa token, status aktif/nonaktif, dan dialog **Atur Kuota** untuk mengubah batas token atau menonaktifkan AI tenant).
+        - Tab/panel **Log Pemakaian AI** (`sys_ai_usage_logs`) dengan filter tenant, fitur (`fraud_scoring`, `ocr_document`, `command_bar`, `policy_draft`), status (`success`, `failed`, `quota_exceeded`), model, token, dan latensi (`tabular-nums`), lengkap dengan empty/loading/error state.
 
 ---
 

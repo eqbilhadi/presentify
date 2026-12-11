@@ -82,6 +82,7 @@ Modul RBAC bersifat **Universal** (berjalan di Central DB untuk pengelola SaaS m
 - **F3.1 AI Fraud Scoring:** Job asinkron di Laravel Queue yang menilai risiko kecurangan dari pantulan layar (_screen moiré_), kesesuaian latar belakang lokasi (_scene check_), dan pola waktu absen mekanis.
 - **F3.2 AI OCR + Validator Surat:** Ekstraksi otomatis data dari foto surat dokter, surat izin, atau SPT ke form React beserta validasi kecocokan tanggal surat.
 - **F3.3 AI Command Bar (`Cmd+K`):** Integrasi komponen `Command` shadcn/ui untuk **Text-to-Query** (terisolasi per database tenant) dan **Text-to-Policy** (penyusunan draf JSON _policy_ dari kalimat natural).
+- **F3.4 Panel Monitoring & Pengaturan Kuota AI Tenant (Central Superadmin):** Dasbor terpusat bagi Superadmin SaaS di domain Central untuk memantau pemakaian token AI lintas instansi per bulan (`sys_ai_quotas`) serta log aktivitas/latensi/status pemanggilan AI per fitur (`sys_ai_usage_logs`), mengatur batas kuota bulanan (`monthly_token_limit`), dan mengaktifkan/menonaktifkan layanan AI (`is_enabled`) per instansi.
 
 ### Fase 4: Analitik Prediktif & Enterprise
 
@@ -101,6 +102,8 @@ Modul RBAC bersifat **Universal** (berjalan di Central DB untuk pengelola SaaS m
 | `sys_tenants`     | Profil instansi, koneksi DB, tema shadcn/ui, kamus (`data` JSON) | `id` (UUID), `name`, `slug`, `is_active`, `contact_email`, `data`                                                                                                         |
 | `sys_domains`     | Subdomain/domain milik tenant                                    | `id`, `domain`, `tenant_id`                                                                                                                                               |
 | `sys_tenant_user` | Pemetaan keanggotaan user global ke tenant                       | `tenant_id`, `user_id`, `is_active`, `last_accessed_at`                                                                                                                   |
+| `sys_ai_quotas`   | Batas kuota & pemakaian token AI bulanan per tenant              | `tenant_id`, `period_month`, `monthly_token_limit`, `tokens_used`, `is_enabled`                                                                                           |
+| `sys_ai_usage_logs` | Log pemakaian token, latensi & status pemanggilan AI per fitur | `tenant_id`, `user_id`, `feature`, `model`, `prompt_tokens`, `completion_tokens`, `latency_ms`, `status`                                                                  |
 | `rbac_*`          | Skema RBAC Central (Superadmin SaaS)                             | `rbac_roles`, `rbac_permissions`, `rbac_model_has_roles`, `rbac_model_has_permissions`, `rbac_role_has_permissions`, `rbac_menus`, `rbac_menu_roles`, `rbac_menu_actions` |
 
 ### 5.2 Tenant Database (Per Instansi)

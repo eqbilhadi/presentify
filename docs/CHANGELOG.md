@@ -8,16 +8,37 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ### 2026-12-10
 
+#### Ditambah — Langkah 12.2: UI Skor Fraud & Tinjauan Admin pada Laporan Kehadiran (Selesai Milestone 12)
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **206 passed (2437 assertions)** (`83.38 detik`); `./vendor/bin/pint --test` & `./vendor/bin/phpstan analyse` (berkas Langkah 12.2) -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (123 file)**; `npx tsc --noEmit` -> **0 error**; `npm run build` (`vp build`) -> **2422 modul (0 error)**.
+
+- **FormRequest, Thin Controller, Service & Routes (`ReviewFraudAssessmentRequest.php`, `FraudAssessmentController.php`, `AttendanceFraudScoringService.php`, `AuditTrailService.php`, `routes/tenant/attendance.php`):**
+    - Menambahkan endpoint 1-level `GET /attendance/fraud-assessments` (`tenant.attendance.fraud-assessments.index`) dan `POST /attendance/fraud-assessments/{assessment}/review` (`tenant.attendance.fraud-assessments.review`) berproteksi `permission:attendance.override`.
+    - Menambahkan `listAssessments()` dan `reviewAssessment()` pada `AttendanceFraudScoringService` untuk memperbarui `review_status` (`confirmed_fraud` / `false_positive`), `reviewed_by_member_id`, `reviewed_at`, dan `review_notes` secara transaksional sekaligus mencatat perubahan `before`/`after` ke `AuditTrailService`.
+- **Laporan Kehadiran & UI Tinjauan Fraud (`AttendanceReportService.php`, `resources/js/types/attendance.ts`, `resources/js/components/attendance/fraud-assessment-dialog.tsx`, `resources/js/pages/tenant/attendance/reports/index.tsx`):**
+    - Menambahkan kolom kustom & default `Skor Risiko` (`fraud_score`) ke tabel laporan kehadiran dan ekspor CSV/PDF beserta payload `fraud_assessment`.
+    - Menampilkan badge skor risiko (`tabular-nums`, level `Rendah`/`Sedang`/`Tinggi`/`Kritis`) dan status tinjauan pada tabel laporan, serta dialog rincian 4 sinyal kecurangan (pola jam mekanis, anomali lokasi, keseragaman liveness, analisis visual) dengan aksi **Konfirmasi Pelanggaran** dan **Tandai False Positive** menggunakan Wayfinder.
+- **Feature Tests (`tests/Feature/AI/FraudAssessmentReviewTest.php`):** Menguji isolasi domain, proteksi permission `attendance.override`, validasi FormRequest, perubahan `review_status` via Inertia maupun JSON, pemaparan data fraud pada `/attendance/reports`, serta pencatatan audit trail `before`/`after`.
+
+#### Ditambah — Langkah 12.1: Migrasi `att_fraud_assessments`, Service & Queued Job AI Fraud Scoring
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **204 passed (2390 assertions)** (`124.86 detik`); `./vendor/bin/pint --test` & `./vendor/bin/phpstan analyse` (berkas Langkah 12.1) -> **0 error**; `npx tsc --noEmit` -> **0 error**; `npm run build` (`vp build`) -> **2420 modul (0 error)**.
+
+- **Migrasi Tenant DB & Model (`database/migrations/tenant/2026_12_10_000001_create_att_fraud_assessments_table.php`, `app/Models/AttendanceFraudAssessment.php`, `app/Models/Attendance.php`):** Menambahkan tabel tenant `att_fraud_assessments` (`attendance_id` unik, `member_id`, `risk_score`, `risk_level`, `signals_json`, `model_name`, `analyzed_at`, `review_status`, `reviewed_by_member_id`, `reviewed_at`, `review_notes`) tanpa `CentralConnection` beserta helper pemetaan ambang risiko `resolveRiskLevel()` dan relasi `Attendance::fraudAssessment()`.
+- **OOP Service Fraud Scoring (`app/Services/AI/AttendanceFraudScoringService.php`, `app/Services/AI/Drivers/MockAiDriver.php`):** Menggabungkan sinyal heuristik (keteraturan jam check-in mekanis berulang, anomali lokasi/integritas, keseragaman/durasi liveness terlalu cepat) dan analisis AI Vision opsional atas swafoto pada tenant disk (`screen_moire` & `scene_mismatch`) via `AiGatewayService`, melakukan _fallback_ heuristik aman bila kuota AI habis, menyimpan hasil ke `att_fraud_assessments`, serta memperbarui `att_attendances.fraud_score` tanpa mengganggu audit trail check-in.
+- **Queued Job & Dispatch Otomatis (`app/Jobs/AI/AnalyzeAttendanceFraudJob.php`, `app/Services/Attendance/AttendanceCheckInService.php`):** Menambahkan queued job berkesadaran konteks `stancl/tenancy` (menginisialisasi ulang tenant dari `tenantId` saat dijalankan oleh worker terpisah) yang di-dispatch `afterCommit()` saat check-in, check-out, maupun sinkronisasi offline melalui `OfflineAttendanceSyncService`.
+- **Unit & Feature Tests (`tests/Unit/AI/AttendanceFraudAssessmentModelTest.php`, `tests/Feature/AI/AttendanceFraudScoringTest.php`):** Menguji pemetaan level risiko, dispatch job (`Queue::fake`) untuk check-in/check-out/offline sync, eksekusi sinkron driver `mock` + pencatatan log ke Central DB, eskalasi skor kritis dari gabungan sinyal heuristik + vision, serta degradasi aman ke `heuristic-only` saat kuota AI habis.
+
 #### Ditambah — Langkah 11.2: Aktivasi Standalone Permission `leave.approve_all_units` (Selesai Milestone 11)
 
 **Verifikasi:** `php artisan test --parallel --processes=4` -> **199 passed (2349 assertions)** (`129.31 detik`); `./vendor/bin/pint --test` & `./vendor/bin/phpstan analyse` (berkas Langkah 11.2) -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (122 file)**; `npx tsc --noEmit` -> **0 error**; `npm run build` (`vp build`) -> **2420 modul (0 error)**.
 
 - **Otorisasi Lintas Unit & Inbox Persetujuan (`app/Services/Workflow/ApprovalExecutionService.php`, `resources/js/types/workflow.ts`):**
     - Menambahkan konstanta `APPROVE_ALL_UNITS_PERMISSION = 'leave.approve_all_units'` dan helper `memberCanApproveAllUnits()` menggunakan evaluasi permission Spatie pada akun `User` tenant-aware.
-    - Memperbarui `canMemberActOnApproval()` agar verifikator/pegawai yang memiliki izin `leave.approve_all_units` dapat memproses langkah aktif (`current_step`) pengajuan izin/cuti (`LeaveRequest`) lintas semua unit dengan flag `via_all_units_permission = true`, sembari tetap memblokir *self-approval*, pengajuan non-pending, dan lompatan urutan step.
+    - Memperbarui `canMemberActOnApproval()` agar verifikator/pegawai yang memiliki izin `leave.approve_all_units` dapat memproses langkah aktif (`current_step`) pengajuan izin/cuti (`LeaveRequest`) lintas semua unit dengan flag `via_all_units_permission = true`, sembari tetap memblokir _self-approval_, pengajuan non-pending, dan lompatan urutan step.
     - Memperbarui `getInboxData()` untuk menyelesaikan izin `leave.approve_all_units` sekali per pemuatan inbox (mencegah query berulang), menyertakan `current_member.can_approve_all_units` serta `via_all_units_permission` pada setiap item antrean.
 - **Penyelarasan Default Role Seeder (`database/seeders/TenantRolesAndPermissionsSeeder.php`):** Memastikan peran bawaan `verifier` tetap terbatas pada lingkup unit dan delegasi aktif sesuai PRD §3.1, sementara `leave.approve_all_units` tetap diberikan ke `superadmin_saas` dan `admin_tenant` serta dapat ditugaskan secara eksplisit ke peran kustom/verifikator lintas unit.
-- **Feature Tests (`tests/Feature/Workflow/ApprovalExecutionTest.php`):** Menambahkan pengujian end-to-end pemrosesan persetujuan izin/cuti lintas unit bagi pemegang `leave.approve_all_units`, penolakan untuk verifikator biasa tanpa izin tersebut, penegakan urutan `current_step`, serta pemblokiran *self-approval*.
+- **Feature Tests (`tests/Feature/Workflow/ApprovalExecutionTest.php`):** Menambahkan pengujian end-to-end pemrosesan persetujuan izin/cuti lintas unit bagi pemegang `leave.approve_all_units`, penolakan untuk verifikator biasa tanpa izin tersebut, penegakan urutan `current_step`, serta pemblokiran _self-approval_.
 
 #### Ditambah — Langkah 11.1: Konfigurasi AI Gateway, Kuota Token & Logging (`sys_ai_*`)
 
