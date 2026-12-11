@@ -147,6 +147,71 @@ export type AttendanceStatus =
     | 'leave'
     | 'holiday';
 
+export type FraudRiskLevel = 'low' | 'medium' | 'high' | 'critical';
+
+export type FraudReviewStatus =
+    | 'pending'
+    | 'confirmed_fraud'
+    | 'false_positive';
+
+export type FraudMechanicalTimingSignal = {
+    triggered?: boolean;
+    score?: number;
+    sample_size?: number;
+    std_dev_seconds?: number | null;
+    summary?: string;
+};
+
+export type FraudLocationAnomalySignal = {
+    triggered?: boolean;
+    score?: number;
+    anomaly_types?: string[];
+    recent_unresolved_count?: number;
+    summary?: string;
+};
+
+export type FraudLivenessSignal = {
+    triggered?: boolean;
+    score?: number;
+    duration_ms?: number | null;
+    confidence?: number | null;
+    std_dev_ms?: number | null;
+    summary?: string;
+};
+
+export type FraudVisionSignal = {
+    status?: string;
+    triggered?: boolean;
+    score?: number;
+    photo_path?: string | null;
+    screen_moire_detected?: boolean;
+    screen_moire_score?: number;
+    scene_mismatch_detected?: boolean;
+    scene_mismatch_score?: number;
+    summary?: string;
+    error?: string | null;
+};
+
+export type FraudSignalsPayload = {
+    mechanical_timing?: FraudMechanicalTimingSignal;
+    location_anomalies?: FraudLocationAnomalySignal;
+    uniform_liveness?: FraudLivenessSignal;
+    vision?: FraudVisionSignal;
+};
+
+export type AttendanceFraudAssessmentSummary = {
+    id: number;
+    risk_score: number;
+    risk_level: FraudRiskLevel;
+    signals: FraudSignalsPayload;
+    model_name: string | null;
+    analyzed_at: string | null;
+    review_status: FraudReviewStatus;
+    reviewed_by_name: string | null;
+    reviewed_at: string | null;
+    review_notes: string | null;
+};
+
 export type AttendanceReportRecord = {
     id: number;
     attendance_date: string;
@@ -167,6 +232,7 @@ export type AttendanceReportRecord = {
     worked_minutes: number;
     overtime_minutes?: number;
     fraud_score: number | null;
+    fraud_assessment?: AttendanceFraudAssessmentSummary | null;
     is_offline_sync: boolean;
     is_overridden?: boolean;
     override_reason?: string | null;

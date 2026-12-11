@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 
 /**
@@ -150,6 +151,12 @@ class Attendance extends Model
     public function locationAnomalies(): HasMany
     {
         return $this->hasMany(LocationAnomaly::class, 'attendance_id');
+    }
+
+    /** @return HasOne<AttendanceFraudAssessment, $this> */
+    public function fraudAssessment(): HasOne
+    {
+        return $this->hasOne(AttendanceFraudAssessment::class, 'attendance_id');
     }
 
     /** @param Builder<Attendance> $query */

@@ -7,6 +7,7 @@ use App\Http\Controllers\Tenant\Attendance\AttendanceOverrideController;
 use App\Http\Controllers\Tenant\Attendance\AttendanceReportController;
 use App\Http\Controllers\Tenant\Attendance\CheckInController;
 use App\Http\Controllers\Tenant\Attendance\CustomFieldSchemaController;
+use App\Http\Controllers\Tenant\Attendance\FraudAssessmentController;
 use App\Http\Controllers\Tenant\Attendance\LeaveRequestController;
 use App\Http\Controllers\Tenant\Attendance\OfflineSyncController;
 use App\Http\Controllers\Tenant\Attendance\OvertimeRequestController;
@@ -29,6 +30,12 @@ Route::middleware(['auth', 'verified'])
         Route::post('/override', AttendanceOverrideController::class)
             ->middleware('permission:attendance.override')
             ->name('override');
+        Route::get('/fraud-assessments', [FraudAssessmentController::class, 'index'])
+            ->middleware('permission:attendance.override')
+            ->name('fraud-assessments.index');
+        Route::post('/fraud-assessments/{assessment}/review', [FraudAssessmentController::class, 'review'])
+            ->middleware('permission:attendance.override')
+            ->name('fraud-assessments.review');
         Route::get('/offline-token', [OfflineSyncController::class, 'token'])
             ->middleware('permission:attendances.create')
             ->name('offline-token');

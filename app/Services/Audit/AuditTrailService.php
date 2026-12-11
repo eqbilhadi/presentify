@@ -7,6 +7,7 @@ namespace App\Services\Audit;
 use App\Models\Approval;
 use App\Models\Attendance;
 use App\Models\AttendanceCorrectionRequest;
+use App\Models\AttendanceFraudAssessment;
 use App\Models\AttendancePolicy;
 use App\Models\AuditTrail;
 use App\Models\Delegation;
@@ -50,6 +51,7 @@ class AuditTrailService
         Delegation::class => 'Delegasi Wewenang',
         AttendancePolicy::class => 'Kebijakan Presensi',
         Attendance::class => 'Kehadiran',
+        AttendanceFraudAssessment::class => 'Penilaian Risiko Fraud',
         LocationAnomaly::class => 'Anomali Lokasi',
         Workflow::class => 'Alur Persetujuan',
         LeaveRequest::class => 'Pengajuan Izin & Cuti',

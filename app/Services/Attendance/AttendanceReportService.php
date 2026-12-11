@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Attendance;
 
 use App\Models\Attendance;
+use App\Models\AttendanceFraudAssessment;
 use App\Models\AttendancePolicy;
 use App\Models\Member;
 use App\Models\Unit;
@@ -33,6 +34,7 @@ class AttendanceReportService
         'early_leave_minutes' => 'Pulang Cepat (Menit)',
         'worked_minutes' => 'Durasi Kerja (Menit)',
         'overtime_minutes' => 'Lembur (Menit)',
+        'fraud_score' => 'Skor Risiko',
         'is_offline_sync' => 'Sinkron Offline',
         'notes' => 'Catatan',
     ];
@@ -49,6 +51,7 @@ class AttendanceReportService
         'late_minutes',
         'worked_minutes',
         'overtime_minutes',
+        'fraud_score',
     ];
 
     /** @var array<string, string> */
@@ -131,6 +134,7 @@ class AttendanceReportService
                 'member:id,name,nip,position',
                 'unit:id,name,code',
                 'policy:id,name,code',
+                'fraudAssessment.reviewedByMember:id,name,nip',
             ])
             ->orderByDesc('attendance_date')
             ->orderByDesc('check_in_at')
@@ -200,7 +204,7 @@ class AttendanceReportService
 
         /** @var Collection<int, Attendance> $rows */
         $rows = $this->buildFilteredQuery($filters)
-            ->with(['member:id,name,nip', 'unit:id,name,code', 'policy:id,name,code'])
+            ->with(['member:id,name,nip', 'unit:id,name,code', 'policy:id,name,code', 'fraudAssessment.reviewedByMember:id,name,nip'])
             ->orderByDesc('attendance_date')
             ->orderByDesc('id')
             ->get();
@@ -251,7 +255,7 @@ class AttendanceReportService
 
         /** @var Collection<int, Attendance> $rows */
         $rows = $baseQuery
-            ->with(['member:id,name,nip', 'unit:id,name,code', 'policy:id,name,code'])
+            ->with(['member:id,name,nip', 'unit:id,name,code', 'policy:id,name,code', 'fraudAssessment.reviewedByMember:id,name,nip'])
             ->orderByDesc('attendance_date')
             ->orderByDesc('id')
             ->get();
@@ -492,6 +496,8 @@ class AttendanceReportService
      */
     private function formatRecord(Attendance $attendance): array
     {
+        $assessment = $attendance->fraudAssessment;
+
         return [
             'id' => $attendance->id,
             'attendance_date' => $attendance->attendance_date->toDateString(),
@@ -514,6 +520,18 @@ class AttendanceReportService
             'worked_minutes' => $attendance->worked_minutes,
             'overtime_minutes' => $this->resolveOvertimeMinutes($attendance),
             'fraud_score' => $attendance->fraud_score,
+            'fraud_assessment' => $assessment instanceof AttendanceFraudAssessment ? [
+                'id' => $assessment->id,
+                'risk_score' => $assessment->risk_score,
+                'risk_level' => $assessment->risk_level,
+                'signals' => $assessment->signals_json ?? [],
+                'model_name' => $assessment->model_name,
+                'analyzed_at' => $assessment->analyzed_at?->toIso8601String(),
+                'review_status' => $assessment->review_status,
+                'reviewed_by_name' => $assessment->reviewedByMember?->name,
+                'reviewed_at' => $assessment->reviewed_at?->toIso8601String(),
+                'review_notes' => $assessment->review_notes,
+            ] : null,
             'is_offline_sync' => $attendance->is_offline_sync,
             'notes' => $attendance->notes,
         ];
@@ -527,6 +545,9 @@ class AttendanceReportService
         return match ($column) {
             'status' => (string) ($formatted['status_label'] ?? '-'),
             'check_in_method' => (string) ($formatted['check_in_method_label'] ?? '-'),
+            'fraud_score' => is_numeric($formatted['fraud_score'] ?? null)
+                ? sprintf('%.1f / 100', (float) $formatted['fraud_score'])
+                : '-',
             'is_offline_sync' => ($formatted['is_offline_sync'] ?? false) === true ? 'Ya' : 'Tidak',
             default => isset($formatted[$column]) && $formatted[$column] !== ''
                 ? (string) $formatted[$column]

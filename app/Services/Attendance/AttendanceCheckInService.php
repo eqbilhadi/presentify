@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace App\Services\Attendance;
 
+use App\Jobs\AI\AnalyzeAttendanceFraudJob;
 use App\Models\Attendance;
 use App\Models\AttendancePolicy;
 use App\Models\AuditTrail;
 use App\Models\Member;
 use App\Models\MemberDevice;
+use App\Models\Tenant;
 use App\Models\Unit;
 use App\Models\User;
 use App\Services\Audit\AuditTrailService;
@@ -240,7 +242,7 @@ class AttendanceCheckInService
             : null;
 
         try {
-            return DB::transaction(function () use (
+            $attendance = DB::transaction(function () use (
                 $member,
                 $policy,
                 $existingToday,
@@ -365,6 +367,14 @@ class AttendanceCheckInService
 
                 return $attendance->refresh();
             });
+
+            $this->dispatchFraudAnalysisJob(
+                attendance: $attendance,
+                actorUser: $actorUser,
+                trigger: $isOfflineSync ? 'offline_sync' : 'check_in',
+            );
+
+            return $attendance->refresh();
         } catch (Throwable $exception) {
             if ($photoPath !== null) {
                 Storage::disk('local')->delete($photoPath);
@@ -480,7 +490,7 @@ class AttendanceCheckInService
             : ($earlyLeaveMinutes > 0 ? Attendance::STATUS_EARLY_LEAVE : Attendance::STATUS_PRESENT);
 
         try {
-            return DB::transaction(function () use (
+            $updated = DB::transaction(function () use (
                 $attendance,
                 $member,
                 $now,
@@ -637,6 +647,14 @@ class AttendanceCheckInService
 
                 return $updated;
             });
+
+            $this->dispatchFraudAnalysisJob(
+                attendance: $updated,
+                actorUser: $actorUser,
+                trigger: $isOfflineSync ? 'offline_sync' : 'check_out',
+            );
+
+            return $updated->refresh();
         } catch (Throwable $exception) {
             if ($photoPath !== null) {
                 Storage::disk('local')->delete($photoPath);
@@ -955,6 +973,19 @@ class AttendanceCheckInService
             'target_duration_met' => $evaluation['target_duration_met'],
             'overtime_minutes' => $evaluation['overtime_minutes'],
         ];
+    }
+
+    private function dispatchFraudAnalysisJob(Attendance $attendance, ?User $actorUser, string $trigger): void
+    {
+        $tenant = tenancy()->initialized ? tenancy()->tenant : null;
+        $tenantId = $tenant instanceof Tenant ? (string) $tenant->getTenantKey() : null;
+
+        AnalyzeAttendanceFraudJob::dispatch(
+            attendanceId: $attendance->id,
+            actorUserId: $actorUser?->id,
+            trigger: $trigger,
+            tenantId: $tenantId,
+        )->afterCommit();
     }
 
     private function normalizeNullableString(mixed $value): ?string

@@ -10,8 +10,14 @@ import {
     Plus,
     RotateCcw,
     Search,
+    ShieldAlert,
 } from 'lucide-react';
 import { useState } from 'react';
+import {
+    FRAUD_REVIEW_STATUS_META,
+    FRAUD_RISK_LEVEL_META,
+    FraudAssessmentDialog,
+} from '@/components/attendance/fraud-assessment-dialog';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -88,6 +94,7 @@ const STATUS_BADGE_MAP: Record<AttendanceStatus, string> = {
 function renderCellValue(
     record: AttendanceReportRecord,
     columnKey: string,
+    onInspectFraud: (record: AttendanceReportRecord) => void,
 ): React.ReactNode {
     switch (columnKey) {
         case 'attendance_date':
@@ -164,6 +171,49 @@ function renderCellValue(
                     {record.overtime_minutes ?? 0} menit
                 </span>
             );
+        case 'fraud_score': {
+            const assessment = record.fraud_assessment;
+            if (assessment) {
+                const riskMeta = FRAUD_RISK_LEVEL_META[assessment.risk_level];
+                const reviewMeta =
+                    FRAUD_REVIEW_STATUS_META[assessment.review_status];
+
+                return (
+                    <button
+                        type="button"
+                        onClick={() => onInspectFraud(record)}
+                        aria-label={`Lihat rincian skor risiko ${record.member_name} (${record.attendance_date})`}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-md text-left transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    >
+                        <Badge
+                            variant="outline"
+                            className={`tabular-nums ${riskMeta.className}`}
+                        >
+                            {assessment.risk_score.toFixed(1)} ·{' '}
+                            {riskMeta.label}
+                        </Badge>
+                        {assessment.review_status !== 'pending' && (
+                            <Badge
+                                variant="outline"
+                                className={`text-[10px] ${reviewMeta.className}`}
+                            >
+                                {reviewMeta.shortLabel}
+                            </Badge>
+                        )}
+                    </button>
+                );
+            }
+
+            if (record.fraud_score !== null) {
+                return (
+                    <Badge variant="outline" className="tabular-nums">
+                        {record.fraud_score.toFixed(1)}
+                    </Badge>
+                );
+            }
+
+            return <span className="text-muted-foreground">-</span>;
+        }
         case 'is_offline_sync':
             return record.is_offline_sync ? 'Ya' : 'Tidak';
         case 'notes':
@@ -218,6 +268,23 @@ export default function AttendanceReportsIndex({
     const [overrideDialogOpen, setOverrideDialogOpen] = useState(false);
     const [overridingRecord, setOverridingRecord] =
         useState<AttendanceReportRecord | null>(null);
+    const [fraudDialogOpen, setFraudDialogOpen] = useState(false);
+    const [inspectingFraudRecordId, setInspectingFraudRecordId] = useState<
+        number | null
+    >(null);
+    const inspectingFraudRecord =
+        inspectingFraudRecordId !== null
+            ? (records.find((item) => item.id === inspectingFraudRecordId) ??
+              null)
+            : null;
+
+    function openFraudInspectionDialog(record: AttendanceReportRecord) {
+        if (!record.fraud_assessment) {
+            return;
+        }
+        setInspectingFraudRecordId(record.id);
+        setFraudDialogOpen(true);
+    }
     const overrideForm = useForm<OverrideFormState>({
         attendance_id: null,
         member_id: memberOptions[0] ? String(memberOptions[0].id) : '',
@@ -884,28 +951,50 @@ export default function AttendanceReportsIndex({
                                                     {renderCellValue(
                                                         record,
                                                         colKey,
+                                                        openFraudInspectionDialog,
                                                     )}
                                                 </td>
                                             ))}
                                             {canOverride && (
                                                 <td className="px-4 py-3 text-right whitespace-nowrap">
-                                                    <Button
-                                                        type="button"
-                                                        variant="outline"
-                                                        size="sm"
-                                                        onClick={() =>
-                                                            openRecordOverrideDialog(
-                                                                record,
-                                                            )
-                                                        }
-                                                        aria-label={`Koreksi presensi ${record.member_name} (${record.attendance_date})`}
-                                                    >
-                                                        <Pencil
-                                                            className="size-3.5"
-                                                            aria-hidden="true"
-                                                        />
-                                                        Koreksi
-                                                    </Button>
+                                                    <div className="inline-flex items-center justify-end gap-1.5">
+                                                        {record.fraud_assessment && (
+                                                            <Button
+                                                                type="button"
+                                                                variant="outline"
+                                                                size="sm"
+                                                                onClick={() =>
+                                                                    openFraudInspectionDialog(
+                                                                        record,
+                                                                    )
+                                                                }
+                                                                aria-label={`Tinjau skor risiko ${record.member_name} (${record.attendance_date})`}
+                                                            >
+                                                                <ShieldAlert
+                                                                    className="size-3.5"
+                                                                    aria-hidden="true"
+                                                                />
+                                                                Tinjau
+                                                            </Button>
+                                                        )}
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            size="sm"
+                                                            onClick={() =>
+                                                                openRecordOverrideDialog(
+                                                                    record,
+                                                                )
+                                                            }
+                                                            aria-label={`Koreksi presensi ${record.member_name} (${record.attendance_date})`}
+                                                        >
+                                                            <Pencil
+                                                                className="size-3.5"
+                                                                aria-hidden="true"
+                                                            />
+                                                            Koreksi
+                                                        </Button>
+                                                    </div>
                                                 </td>
                                             )}
                                         </tr>
@@ -1229,6 +1318,18 @@ export default function AttendanceReportsIndex({
                     </form>
                 </DialogContent>
             </Dialog>
+
+            <FraudAssessmentDialog
+                record={inspectingFraudRecord}
+                open={fraudDialogOpen && inspectingFraudRecord !== null}
+                onOpenChange={(nextOpen) => {
+                    setFraudDialogOpen(nextOpen);
+                    if (!nextOpen) {
+                        setInspectingFraudRecordId(null);
+                    }
+                }}
+                canReview={canOverride}
+            />
         </>
     );
 }

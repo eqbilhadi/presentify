@@ -98,13 +98,29 @@ class MockAiDriver implements AiDriverInterface
             return $this->buildResponse($text, null, $model, $prompt, $systemPrompt, $options);
         }
 
-        $payload = [
-            'status' => 'ok',
-            'mime_type' => $mimeType,
-            'content_bytes' => strlen($base64Content),
-            'confidence' => 0.92,
-            'summary' => 'Analisis visual deterministik selesai.',
-        ];
+        $feature = is_string($options['feature'] ?? null) ? $options['feature'] : null;
+
+        if ($feature === 'fraud_scoring') {
+            $payload = [
+                'status' => 'ok',
+                'mime_type' => $mimeType,
+                'content_bytes' => strlen($base64Content),
+                'confidence' => 0.92,
+                'screen_moire_detected' => false,
+                'screen_moire_score' => 6,
+                'scene_mismatch_detected' => false,
+                'scene_mismatch_score' => 5,
+                'summary' => 'Tidak ditemukan indikasi pantulan layar atau anomali latar belakang pada foto.',
+            ];
+        } else {
+            $payload = [
+                'status' => 'ok',
+                'mime_type' => $mimeType,
+                'content_bytes' => strlen($base64Content),
+                'confidence' => 0.92,
+                'summary' => 'Analisis visual deterministik selesai.',
+            ];
+        }
 
         $encoded = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 
