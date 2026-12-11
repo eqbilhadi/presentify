@@ -6,6 +6,22 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ## [Unreleased] — Fase 3: Integrasi AI Asinkron & Command Bar
 
+### 2026-12-11
+
+#### Ditambah — Langkah 13.1: Upload Lampiran Surat, Service OCR & Queued Job
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **209 passed (2482 assertions)** (`93.27 detik`); `./vendor/bin/pint --test` & `./vendor/bin/phpstan analyse` (berkas Langkah 13.1) -> **0 error**; `npx tsc --noEmit` -> **0 error**; `npm run build` (`vp build`) -> **2422 modul (0 error)**.
+
+- **OOP Service OCR & Queued Job (`app/Services/AI/DocumentOcrService.php`, `app/Jobs/AI/ProcessLeaveDocumentOcrJob.php`, `app/Services/AI/Drivers/MockAiDriver.php`):**
+    - Menyimpan lampiran surat (`jpg`, `jpeg`, `png`, `webp`, `pdf`, maks 5 MB) ke tenant-isolated storage disk (`leave-attachments/{YYYY}/{MM}/{member_id}/...`).
+    - Mengekstrak `document_type`, `suggested_request_type`, `document_number`, `issuer_name`, `extracted_start_date`, `extracted_end_date`, `patient_or_employee_name`, `summary_reason`, `confidence`, serta menghitung `date_mismatch` dan `date_mismatch_reason` terhadap rentang tanggal pengajuan.
+    - Menambahkan queued job `ProcessLeaveDocumentOcrJob` berkesadaran konteks `stancl/tenancy` untuk mengisi `att_leave_requests.ocr_payload` secara asinkron (dengan degradasi aman bila kuota AI habis).
+- **FormRequest, Thin Controller, Service & Routes (`StoreLeaveRequestRequest.php`, `OcrPreviewRequest.php`, `LeaveRequestController.php`, `ApprovalExecutionService.php`, `routes/tenant/attendance.php`):**
+    - Memperbarui `StoreLeaveRequestRequest` & `ApprovalExecutionService::submitLeaveRequest()` agar mendukung unggahan `attachment` ke `att_leave_requests.attachment_path`, membersihkan berkas jika transaksi gagal, dan men-dispatch `ProcessLeaveDocumentOcrJob` (`afterCommit()`).
+    - Menambahkan endpoint pratinjau langsung `POST /leave-requests/ocr-preview` (`permission:leaves.create`) untuk auto-fill sebelum pengajuan dikirim, serta endpoint unduh/pratinjau aman `GET /leave-requests/{leaveRequest}/attachment` (`permission:leaves.view|approvals.view`) yang memverifikasi otorisasi pemohon/atasan/verifikator via `canMemberAccessLeaveAttachment()`.
+    - Memaparkan `has_attachment`, `attachment_name`, dan `ocr_payload` pada `formatLeaveRequest()` untuk halaman pengajuan izin maupun kotak persetujuan.
+- **Unit & Feature Tests (`tests/Unit/AI/DocumentOcrDateValidationTest.php`, `tests/Feature/AI/LeaveDocumentOcrTest.php`):** Menguji deteksi ketidaksesuaian tanggal surat, pratinjau OCR (`mock` & `429` kuota habis), unggahan lampiran terisolasi antar tenant, dispatch & eksekusi worker `ProcessLeaveDocumentOcrJob`, serta kontrol akses unduhan lampiran (`200` pemohon/atasan, `403` pegawai lain, `404` lintas tenant).
+
 ### 2026-12-10
 
 #### Ditambah — Langkah 12.2: UI Skor Fraud & Tinjauan Admin pada Laporan Kehadiran (Selesai Milestone 12)

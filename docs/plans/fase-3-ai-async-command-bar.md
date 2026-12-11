@@ -76,7 +76,7 @@ Fokus: Menilai risiko kecurangan presensi secara asinkron di background queue ta
 
 Fokus: Mempercepat pengisian form izin/cuti/dinas luar sekaligus membantu verifikator mendeteksi ketidaksesuaian tanggal surat.
 
-- [ ] **Langkah 13.1: Upload Lampiran Surat, Service OCR & Queued Job**
+- [x] **Langkah 13.1: Upload Lampiran Surat, Service OCR & Queued Job**
     - Perbarui `StoreLeaveRequestRequest` dan `LeaveRequestController::store` untuk mendukung unggahan berkas lampiran surat (`jpg`, `jpeg`, `png`, `webp`, `pdf`) ke tenant storage disk (`att_leave_requests.attachment_path`).
     - OOP Service `App\Services\AI\DocumentOcrService` & Queued Job `App\Jobs\AI\ProcessLeaveDocumentOcrJob`: mengekstrak `document_type`, `document_number`, `issuer_name`, `extracted_start_date`, `extracted_end_date`, `patient_or_employee_name`, `confidence`, dan `date_mismatch` ke `att_leave_requests.ocr_payload`.
     - Endpoint pratinjau langsung `POST /leave-requests/ocr-preview` (`permission:leaves.create`) untuk auto-fill sebelum pengajuan dikirim, serta endpoint unduh aman lampiran surat.
