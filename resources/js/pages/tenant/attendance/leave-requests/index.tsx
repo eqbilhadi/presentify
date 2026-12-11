@@ -1,19 +1,29 @@
 import { Head, router, useForm } from '@inertiajs/react';
 import {
     AlertCircle,
+    AlertTriangle,
     Calendar,
+    CheckCircle2,
     FileText,
     GitBranch,
+    Paperclip,
     Plus,
+    ScanText,
     Search,
     Trash2,
+    X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
     DynamicFormRenderer,
     filterCustomFieldsByRequestType,
     type DynamicFormValues,
 } from '@/components/attendance/dynamic-form-renderer';
+import {
+    LeaveOcrDetailsCard,
+    LeaveOcrStatusBadge,
+    OCR_DOCUMENT_TYPE_LABELS,
+} from '@/components/attendance/leave-ocr-summary';
 import InputError from '@/components/input-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -40,12 +50,14 @@ import { usePermission } from '@/hooks/use-permission';
 import {
     cancel as cancelLeaveRequestRoute,
     index as leaveRequestsIndexRoute,
+    ocrPreview as ocrPreviewRoute,
     store as storeLeaveRequestRoute,
 } from '@/routes/tenant/leave-requests';
 import type {
     ActivePolicyLeaveContext,
     ApprovalStepStatus,
     CurrentMemberContext,
+    LeaveOcrPayload,
     LeaveRequestItem,
     LeaveRequestStatus,
     LeaveRequestType,
@@ -111,6 +123,28 @@ const STEP_STATUS_LABELS: Record<ApprovalStepStatus, string> = {
     cancelled: 'Dibatalkan',
 };
 
+function readXsrfTokenFromCookie(): string | null {
+    if (typeof document === 'undefined') {
+        return null;
+    }
+
+    const prefix = 'XSRF-TOKEN=';
+    const cookie = document.cookie
+        .split(';')
+        .map((part) => part.trim())
+        .find((part) => part.startsWith(prefix));
+
+    if (!cookie) {
+        return null;
+    }
+
+    try {
+        return decodeURIComponent(cookie.slice(prefix.length));
+    } catch {
+        return null;
+    }
+}
+
 export default function LeaveRequestsIndex({
     currentMember,
     leaveRequests,
@@ -130,6 +164,10 @@ export default function LeaveRequestsIndex({
         null,
     );
     const [cancellingId, setCancellingId] = useState<number | null>(null);
+    const [ocrScanning, setOcrScanning] = useState(false);
+    const [ocrError, setOcrError] = useState<string | null>(null);
+    const [ocrResult, setOcrResult] = useState<LeaveOcrPayload | null>(null);
+    const fileInputRef = useRef<HTMLInputElement | null>(null);
 
     const form = useForm<{
         request_type: LeaveRequestType;
@@ -137,13 +175,160 @@ export default function LeaveRequestsIndex({
         end_date: string;
         reason: string;
         custom_data: DynamicFormValues;
+        attachment: File | null;
     }>({
         request_type: 'leave',
         start_date: new Date().toISOString().slice(0, 10),
         end_date: new Date().toISOString().slice(0, 10),
         reason: '',
         custom_data: {},
+        attachment: null,
     });
+
+    const liveDateMismatchMessage = useMemo(() => {
+        if (!ocrResult || ocrResult.status !== 'completed') {
+            return null;
+        }
+
+        const extractedStart = ocrResult.extracted_start_date;
+        const extractedEnd = ocrResult.extracted_end_date ?? extractedStart;
+
+        if (!extractedStart) {
+            return null;
+        }
+
+        if (
+            form.data.start_date !== extractedStart ||
+            form.data.end_date !== extractedEnd
+        ) {
+            const extractedLabel =
+                extractedEnd && extractedEnd !== extractedStart
+                    ? `${extractedStart} s.d. ${extractedEnd}`
+                    : extractedStart;
+            const formLabel =
+                form.data.end_date !== form.data.start_date
+                    ? `${form.data.start_date} s.d. ${form.data.end_date}`
+                    : form.data.start_date;
+
+            return `Tanggal pada surat (${extractedLabel}) tidak cocok dengan tanggal pengajuan (${formLabel}).`;
+        }
+
+        return null;
+    }, [ocrResult, form.data.start_date, form.data.end_date]);
+
+    const resetAttachmentState = () => {
+        form.setData('attachment', null);
+        setOcrResult(null);
+        setOcrError(null);
+        if (fileInputRef.current) {
+            fileInputRef.current.value = '';
+        }
+    };
+
+    const handleAttachmentChange = (
+        event: React.ChangeEvent<HTMLInputElement>,
+    ) => {
+        const selected = event.target.files?.[0] ?? null;
+        setOcrResult(null);
+        setOcrError(null);
+        form.clearErrors('attachment');
+
+        if (!selected) {
+            form.setData('attachment', null);
+            return;
+        }
+
+        if (selected.size > 5 * 1024 * 1024) {
+            setOcrError('Ukuran berkas lampiran maksimal 5 MB.');
+            form.setData('attachment', null);
+            event.target.value = '';
+            return;
+        }
+
+        form.setData('attachment', selected);
+    };
+
+    const handleScanOcr = async () => {
+        const file = form.data.attachment;
+        if (!file || ocrScanning) {
+            return;
+        }
+
+        setOcrScanning(true);
+        setOcrError(null);
+
+        try {
+            const body = new FormData();
+            body.append('attachment', file);
+            body.append('request_type', form.data.request_type);
+            if (form.data.start_date) {
+                body.append('start_date', form.data.start_date);
+            }
+            if (form.data.end_date) {
+                body.append('end_date', form.data.end_date);
+            }
+
+            const xsrfToken = readXsrfTokenFromCookie();
+            const headers: Record<string, string> = {
+                Accept: 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+            };
+            if (xsrfToken) {
+                headers['X-XSRF-TOKEN'] = xsrfToken;
+            }
+
+            const response = await window.fetch(ocrPreviewRoute.url(), {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers,
+                body,
+            });
+
+            const json = (await response.json().catch(() => ({}))) as {
+                ocr?: LeaveOcrPayload;
+                message?: string;
+                errors?: Record<string, string[]>;
+            };
+
+            if (!response.ok || !json.ocr) {
+                const firstFieldError = json.errors
+                    ? Object.values(json.errors)[0]?.[0]
+                    : undefined;
+                setOcrError(
+                    firstFieldError ??
+                        json.message ??
+                        'Gagal memindai surat dengan AI OCR. Periksa berkas lalu coba lagi.',
+                );
+                return;
+            }
+
+            const extracted = json.ocr;
+            setOcrResult(extracted);
+
+            form.setData((previous) => ({
+                ...previous,
+                request_type:
+                    extracted.suggested_request_type ?? previous.request_type,
+                start_date:
+                    extracted.extracted_start_date ?? previous.start_date,
+                end_date:
+                    extracted.extracted_end_date ??
+                    extracted.extracted_start_date ??
+                    previous.end_date,
+                reason:
+                    extracted.summary_reason &&
+                    extracted.summary_reason.trim() !== ''
+                        ? extracted.summary_reason.trim()
+                        : previous.reason,
+            }));
+        } catch {
+            setOcrError(
+                'Koneksi terputus saat memindai surat. Pastikan jaringan aktif lalu coba kembali.',
+            );
+        } finally {
+            setOcrScanning(false);
+        }
+    };
 
     const visibleCustomFields = useMemo(
         () =>
@@ -195,17 +380,28 @@ export default function LeaveRequestsIndex({
                 }
             }
 
-            return {
-                ...data,
+            const payload: Record<string, unknown> = {
+                request_type: data.request_type,
+                start_date: data.start_date,
+                end_date: data.end_date,
+                reason: data.reason,
                 custom_data: scopedCustomData,
             };
+
+            if (data.attachment instanceof File) {
+                payload.attachment = data.attachment;
+            }
+
+            return payload;
         });
 
         form.post(storeLeaveRequestRoute.url(), {
+            forceFormData: form.data.attachment instanceof File,
             preserveScroll: true,
             onSuccess: () => {
                 setDialogOpen(false);
                 form.reset();
+                resetAttachmentState();
             },
         });
     };
@@ -447,6 +643,14 @@ export default function LeaveRequestsIndex({
                                                 >
                                                     {statusBadge.label}
                                                 </Badge>
+                                                <LeaveOcrStatusBadge
+                                                    ocrPayload={
+                                                        leave.ocr_payload
+                                                    }
+                                                    hasAttachment={
+                                                        leave.has_attachment
+                                                    }
+                                                />
                                             </div>
                                             <p className="text-sm text-muted-foreground">
                                                 {leave.reason}
@@ -563,6 +767,200 @@ export default function LeaveRequestsIndex({
                                 </SelectContent>
                             </Select>
                             <InputError message={form.errors.request_type} />
+                        </div>
+
+                        <div className="space-y-2.5 rounded-md border bg-muted/20 p-3.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <Label
+                                    htmlFor="leave-attachment"
+                                    className="flex items-center gap-1.5 text-xs font-medium"
+                                >
+                                    <Paperclip
+                                        className="size-3.5 text-muted-foreground"
+                                        aria-hidden="true"
+                                    />
+                                    Lampiran Surat Dokter / Izin / SPT
+                                    (Opsional)
+                                </Label>
+                                <span className="text-[11px] text-muted-foreground">
+                                    JPG, PNG, WEBP, atau PDF (maks. 5 MB)
+                                </span>
+                            </div>
+
+                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                                <Input
+                                    ref={fileInputRef}
+                                    id="leave-attachment"
+                                    type="file"
+                                    accept=".jpg,.jpeg,.png,.webp,.pdf"
+                                    onChange={handleAttachmentChange}
+                                    disabled={form.processing || ocrScanning}
+                                    className="cursor-pointer text-xs file:mr-3 file:rounded file:border-0 file:bg-muted file:px-2.5 file:py-1 file:text-xs file:font-medium"
+                                />
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={
+                                            !form.data.attachment ||
+                                            ocrScanning ||
+                                            form.processing
+                                        }
+                                        onClick={() => void handleScanOcr()}
+                                    >
+                                        {ocrScanning ? (
+                                            <Spinner
+                                                className="size-3.5"
+                                                aria-hidden="true"
+                                            />
+                                        ) : (
+                                            <ScanText
+                                                className="size-3.5"
+                                                aria-hidden="true"
+                                            />
+                                        )}
+                                        {ocrScanning
+                                            ? 'Memindai surat...'
+                                            : 'Pindai Surat (AI OCR)'}
+                                    </Button>
+                                    {form.data.attachment && (
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="ghost"
+                                            disabled={
+                                                ocrScanning || form.processing
+                                            }
+                                            onClick={resetAttachmentState}
+                                            aria-label="Hapus lampiran surat"
+                                        >
+                                            <X
+                                                className="size-4"
+                                                aria-hidden="true"
+                                            />
+                                        </Button>
+                                    )}
+                                </div>
+                            </div>
+
+                            <InputError message={form.errors.attachment} />
+
+                            {ocrError && (
+                                <Alert
+                                    variant="destructive"
+                                    className="py-2 text-xs"
+                                >
+                                    <AlertCircle
+                                        className="size-4"
+                                        aria-hidden="true"
+                                    />
+                                    <AlertDescription>
+                                        {ocrError}
+                                    </AlertDescription>
+                                </Alert>
+                            )}
+
+                            {ocrResult && ocrResult.status === 'completed' && (
+                                <div className="space-y-2 rounded-md border bg-card p-3 text-xs">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-300">
+                                            <CheckCircle2
+                                                className="size-3.5"
+                                                aria-hidden="true"
+                                            />
+                                            Data surat berhasil dipindai ke
+                                            formulir
+                                        </span>
+                                        {typeof ocrResult.confidence ===
+                                            'number' && (
+                                            <span className="text-[11px] text-muted-foreground tabular-nums">
+                                                Keyakinan{' '}
+                                                {Math.round(
+                                                    ocrResult.confidence * 100,
+                                                )}
+                                                %
+                                            </span>
+                                        )}
+                                    </div>
+                                    <div className="grid grid-cols-1 gap-1.5 text-[11px] text-muted-foreground sm:grid-cols-2">
+                                        <div>
+                                            Jenis:{' '}
+                                            <span className="font-medium text-foreground">
+                                                {ocrResult.document_type
+                                                    ? (OCR_DOCUMENT_TYPE_LABELS[
+                                                          ocrResult
+                                                              .document_type
+                                                      ] ??
+                                                      ocrResult.document_type)
+                                                    : '-'}
+                                            </span>
+                                        </div>
+                                        <div>
+                                            Nomor:{' '}
+                                            <span className="font-medium text-foreground tabular-nums">
+                                                {ocrResult.document_number ??
+                                                    '-'}
+                                            </span>
+                                        </div>
+                                        <div>
+                                            Penerbit:{' '}
+                                            <span className="font-medium text-foreground">
+                                                {ocrResult.issuer_name ?? '-'}
+                                            </span>
+                                        </div>
+                                        <div>
+                                            Tanggal Surat:{' '}
+                                            <span className="font-medium text-foreground tabular-nums">
+                                                {ocrResult.extracted_start_date ??
+                                                    '-'}
+                                                {ocrResult.extracted_end_date &&
+                                                ocrResult.extracted_end_date !==
+                                                    ocrResult.extracted_start_date
+                                                    ? ` s.d. ${ocrResult.extracted_end_date}`
+                                                    : ''}
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {liveDateMismatchMessage && (
+                                <Alert
+                                    variant="destructive"
+                                    className="py-2.5 text-xs"
+                                >
+                                    <AlertTriangle
+                                        className="size-4"
+                                        aria-hidden="true"
+                                    />
+                                    <AlertDescription className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                        <span>{liveDateMismatchMessage}</span>
+                                        {ocrResult?.extracted_start_date && (
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="outline"
+                                                className="shrink-0"
+                                                onClick={() =>
+                                                    form.setData((prev) => ({
+                                                        ...prev,
+                                                        start_date:
+                                                            ocrResult.extracted_start_date ??
+                                                            prev.start_date,
+                                                        end_date:
+                                                            ocrResult.extracted_end_date ??
+                                                            ocrResult.extracted_start_date ??
+                                                            prev.end_date,
+                                                    }))
+                                                }
+                                            >
+                                                Sesuaikan ke Surat
+                                            </Button>
+                                        )}
+                                    </AlertDescription>
+                                </Alert>
+                            )}
                         </div>
 
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -696,6 +1094,15 @@ export default function LeaveRequestsIndex({
                             </DialogHeader>
 
                             <div className="space-y-3">
+                                <LeaveOcrDetailsCard
+                                    leaveRequestId={detailRequest.id}
+                                    hasAttachment={detailRequest.has_attachment}
+                                    attachmentName={
+                                        detailRequest.attachment_name
+                                    }
+                                    ocrPayload={detailRequest.ocr_payload}
+                                />
+
                                 {detailRequest.approvals.map((step) => (
                                     <div
                                         key={step.id}

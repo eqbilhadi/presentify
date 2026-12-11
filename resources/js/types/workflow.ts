@@ -198,6 +198,31 @@ export type LeaveRequestUnitRef = {
     code: string | null;
 };
 
+export type LeaveOcrDocumentType =
+    | 'sick_letter'
+    | 'official_travel_order'
+    | 'leave_letter'
+    | 'permit_letter'
+    | 'other';
+
+export type LeaveOcrPayload = {
+    status?: 'completed' | 'failed';
+    document_type?: LeaveOcrDocumentType;
+    suggested_request_type?: LeaveRequestType;
+    document_number?: string | null;
+    issuer_name?: string | null;
+    extracted_start_date?: string | null;
+    extracted_end_date?: string | null;
+    patient_or_employee_name?: string | null;
+    summary_reason?: string | null;
+    confidence?: number;
+    date_mismatch?: boolean;
+    date_mismatch_reason?: string | null;
+    model_name?: string | null;
+    processed_at?: string | null;
+    error?: string | null;
+};
+
 export type LeaveRequestItem = {
     id: number;
     request_type: LeaveRequestType;
@@ -207,6 +232,9 @@ export type LeaveRequestItem = {
     reason: string | null;
     custom_data: Record<string, string | number | boolean | null> | null;
     custom_fields_schema: CustomFieldDefinition[];
+    has_attachment?: boolean;
+    attachment_name?: string | null;
+    ocr_payload?: LeaveOcrPayload | null;
     status: LeaveRequestStatus;
     current_step: number;
     submitted_at: string | null;

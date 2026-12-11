@@ -10,6 +10,10 @@ import {
     XCircle,
 } from 'lucide-react';
 import { useState } from 'react';
+import {
+    LeaveOcrDetailsCard,
+    LeaveOcrStatusBadge,
+} from '@/components/attendance/leave-ocr-summary';
 import InputError from '@/components/input-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -487,6 +491,22 @@ export default function ApprovalInboxIndex({
                                                         {leave.start_date} s.d.{' '}
                                                         {leave.end_date}
                                                     </div>
+                                                    {(item.approvable_kind ===
+                                                        'leave' ||
+                                                        !item.approvable_kind) &&
+                                                        (leave.has_attachment ||
+                                                            leave.ocr_payload) && (
+                                                            <div className="mt-1.5">
+                                                                <LeaveOcrStatusBadge
+                                                                    ocrPayload={
+                                                                        leave.ocr_payload
+                                                                    }
+                                                                    hasAttachment={
+                                                                        leave.has_attachment
+                                                                    }
+                                                                />
+                                                            </div>
+                                                        )}
                                                 </td>
                                                 <td className="px-4 py-3 align-top">
                                                     <div className="font-medium">
@@ -601,6 +621,22 @@ export default function ApprovalInboxIndex({
                                                 {item.total_steps}:{' '}
                                                 {item.step_name}
                                             </div>
+                                            {(item.approvable_kind ===
+                                                'leave' ||
+                                                !item.approvable_kind) &&
+                                                (leave.has_attachment ||
+                                                    leave.ocr_payload) && (
+                                                    <div className="pt-1">
+                                                        <LeaveOcrStatusBadge
+                                                            ocrPayload={
+                                                                leave.ocr_payload
+                                                            }
+                                                            hasAttachment={
+                                                                leave.has_attachment
+                                                            }
+                                                        />
+                                                    </div>
+                                                )}
                                         </div>
 
                                         <div className="mt-3 flex items-center justify-between gap-2 border-t pt-3">
@@ -750,6 +786,27 @@ export default function ApprovalInboxIndex({
                                         </p>
                                     </div>
                                 </div>
+
+                                {(selectedItem.approvable_kind === 'leave' ||
+                                    !selectedItem.approvable_kind) && (
+                                    <LeaveOcrDetailsCard
+                                        leaveRequestId={
+                                            selectedItem.leave_request.id
+                                        }
+                                        hasAttachment={
+                                            selectedItem.leave_request
+                                                .has_attachment
+                                        }
+                                        attachmentName={
+                                            selectedItem.leave_request
+                                                .attachment_name
+                                        }
+                                        ocrPayload={
+                                            selectedItem.leave_request
+                                                .ocr_payload
+                                        }
+                                    />
+                                )}
 
                                 {selectedItem.leave_request.custom_data &&
                                     Object.keys(

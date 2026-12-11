@@ -82,7 +82,7 @@ Fokus: Mempercepat pengisian form izin/cuti/dinas luar sekaligus membantu verifi
     - Endpoint pratinjau langsung `POST /leave-requests/ocr-preview` (`permission:leaves.create`) untuk auto-fill sebelum pengajuan dikirim, serta endpoint unduh aman lampiran surat.
     - Feature test preview OCR, deteksi ketidaksesuaian tanggal surat, penyimpanan lampiran terisolasi per tenant, dan dispatch job.
 
-- [ ] **Langkah 13.2: UI Auto-Fill OCR & Validasi Surat di Form Izin & Kotak Persetujuan**
+- [x] **Langkah 13.2: UI Auto-Fill OCR & Validasi Surat di Form Izin & Kotak Persetujuan**
     - Frontend React (`resources/js/pages/tenant/attendance/leave-requests/index.tsx`): komponen unggah lampiran surat + tombol **Pindai Surat (AI OCR)**, state loading/error, auto-fill `start_date`, `end_date`, dan ringkasan alasan, serta banner peringatan jika tanggal surat tidak cocok.
     - Frontend React (`resources/js/pages/tenant/workflow/approvals/index.tsx`): menampilkan badge status validasi OCR, ringkasan metadata surat yang diekstrak, dan tautan pratinjau/unduh lampiran bagi atasan/verifikator.
 

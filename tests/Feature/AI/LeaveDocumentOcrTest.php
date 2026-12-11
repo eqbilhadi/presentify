@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia as Assert;
 use Spatie\Permission\PermissionRegistrar;
 use Stancl\Tenancy\Middleware\ScopeSessions;
 
@@ -326,6 +327,34 @@ it('uploads attachment to isolated tenant disk, dispatches OCR job, populates oc
         ->and($leaveRequest->ocr_payload['issuer_name'] ?? null)->toBe('Klinik Pratama Sehat')
         ->and($leaveRequest->ocr_payload['date_mismatch'] ?? null)->toBeTrue();
     tenancy()->end();
+
+    // Requester sees attachment & OCR metadata on /leave-requests workspace.
+    $this->actingAs($ctxA['staffUser'])
+        ->withoutMiddleware(ScopeSessions::class)
+        ->get("{$ctxA['baseUrl']}/leave-requests")
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('tenant/attendance/leave-requests/index')
+            ->where('leaveRequests.0.id', $leaveRequest->id)
+            ->where('leaveRequests.0.has_attachment', true)
+            ->where('leaveRequests.0.ocr_payload.status', 'completed')
+            ->where('leaveRequests.0.ocr_payload.document_number', 'SKD-778')
+            ->where('leaveRequests.0.ocr_payload.date_mismatch', true)
+        );
+
+    // Verifier sees attachment & OCR validation metadata on /approvals inbox.
+    $this->actingAs($ctxA['leaderUser'])
+        ->withoutMiddleware(ScopeSessions::class)
+        ->get("{$ctxA['baseUrl']}/approvals")
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('tenant/workflow/approvals/index')
+            ->where('items.0.leave_request.id', $leaveRequest->id)
+            ->where('items.0.leave_request.has_attachment', true)
+            ->where('items.0.leave_request.ocr_payload.status', 'completed')
+            ->where('items.0.leave_request.ocr_payload.document_number', 'SKD-778')
+            ->where('items.0.leave_request.ocr_payload.date_mismatch', true)
+        );
 
     // Requester can download their own attachment.
     $this->actingAs($ctxA['staffUser'])

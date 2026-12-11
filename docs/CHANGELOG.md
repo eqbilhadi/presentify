@@ -8,6 +8,17 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ### 2026-12-11
 
+#### Ditambah — Langkah 13.2: UI Auto-Fill OCR & Validasi Surat di Form Izin & Kotak Persetujuan (Selesai Milestone 13)
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **209 passed (2518 assertions)** (`83.23 detik`); `./vendor/bin/pint --test` & `./vendor/bin/phpstan analyse` -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (124 file)**; `npx tsc --noEmit` -> **0 error**; `npm run build` (`vp build`) -> **2423 modul (0 error)**.
+
+- **Tipe & Komponen OCR Reusabel (`resources/js/types/workflow.ts`, `resources/js/components/attendance/leave-ocr-summary.tsx`):** Menambahkan tipe ketat `LeaveOcrDocumentType` & `LeaveOcrPayload`, badge status validasi (`OCR Tervalidasi`, `Tanggal Surat Tidak Cocok`, `OCR Belum Tersedia`, `Ada Lampiran`), serta kartu rincian metadata surat (jenis dokumen, nomor surat, penerbit, tanggal pada surat `tabular-nums`, nama, keyakinan OCR) lengkap dengan tombol **Pratinjau** dan **Unduh Lampiran** berbasis Wayfinder.
+- **Form Pengajuan Izin & Auto-Fill OCR (`resources/js/pages/tenant/attendance/leave-requests/index.tsx`):**
+    - Menambahkan unggahan berkas lampiran (`jpg`, `jpeg`, `png`, `webp`, `pdf`, maks 5 MB) dengan `forceFormData`, tombol **Pindai Surat (AI OCR)** ke `POST /leave-requests/ocr-preview` (dengan state loading/error inline), auto-fill otomatis `request_type`, `start_date`, `end_date`, dan `reason`, serta banner peringatan reaktif saat tanggal pengajuan tidak cocok dengan tanggal surat (lengkap dengan aksi **Sesuaikan ke Surat**).
+    - Menampilkan status validasi OCR pada kartu riwayat pengajuan dan panel detail lampiran di dialog **Jejak Persetujuan**.
+- **Kotak Persetujuan Verifikator (`resources/js/pages/tenant/workflow/approvals/index.tsx`):** Menampilkan badge status validasi OCR di tabel desktop & kartu mobile serta kartu rincian OCR + tautan pratinjau/unduh lampiran di dialog **Tinjau Pengajuan**.
+- **Pembaruan Konfigurasi & Diagnostik AI (`config/ai.php`, `AiGatewayService.php`, `GeminiAiDriver.php`, `OpenAiCompatibleAiDriver.php`):** Memperbarui model default Gemini ke `gemini-3.5-flash-lite`, menormalisasi case `AI_DRIVER`, serta meneruskan `error.message` dari API eksternal agar diagnostik kegagalan lebih informatif; diperkuat dengan assertion Inertia pada `tests/Feature/AI/LeaveDocumentOcrTest.php`.
+
 #### Ditambah — Langkah 13.1: Upload Lampiran Surat, Service OCR & Queued Job
 
 **Verifikasi:** `php artisan test --parallel --processes=4` -> **209 passed (2482 assertions)** (`93.27 detik`); `./vendor/bin/pint --test` & `./vendor/bin/phpstan analyse` (berkas Langkah 13.1) -> **0 error**; `npx tsc --noEmit` -> **0 error**; `npm run build` (`vp build`) -> **2422 modul (0 error)**.
