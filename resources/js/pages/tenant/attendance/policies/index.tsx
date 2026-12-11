@@ -1,6 +1,7 @@
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
     AlertCircle,
+    AlertTriangle,
     BookOpen,
     ListPlus,
     MapPin,
@@ -11,9 +12,9 @@ import {
     Trash2,
     X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import InputError from '@/components/input-error';
-import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -38,6 +39,10 @@ import { Spinner } from '@/components/ui/spinner';
 import { usePermission } from '@/hooks/use-permission';
 import { useTerminology } from '@/hooks/use-terminology';
 import {
+    AI_POLICY_DRAFT_READY_EVENT,
+    consumePendingAiPolicyDraft,
+} from '@/lib/ai-policy-draft';
+import {
     destroy as destroyPolicyRoute,
     index as policiesIndexRoute,
     store as storePolicyRoute,
@@ -46,6 +51,7 @@ import {
 } from '@/routes/tenant/policies';
 import { edit as editCustomFieldsRoute } from '@/routes/tenant/policies/custom-fields';
 import type {
+    AiPolicyDraftPayload,
     AttendanceMethod,
     AttendancePolicyItem,
     AttendancePolicyRules,
@@ -54,6 +60,8 @@ import type {
     MemberUnitOption,
     PolicyOptionItem,
     ShiftScheduleRule,
+    StoredAiPolicyDraft,
+    TenancyState,
 } from '@/types';
 
 type Props = {
@@ -166,6 +174,8 @@ export default function AttendancePolicyIndex({
     defaultRulesTemplate,
     filters,
 }: Props) {
+    const { props: sharedProps } = usePage<{ tenancy?: TenancyState }>();
+    const tenantSlug = sharedProps.tenancy?.current?.slug ?? null;
     const { can } = usePermission();
     const canCreate = can('policies.create');
     const canUpdate = can('policies.update');
@@ -185,9 +195,13 @@ export default function AttendancePolicyIndex({
     const [formDialogOpen, setFormDialogOpen] = useState(false);
     const [editingPolicy, setEditingPolicy] =
         useState<AttendancePolicyItem | null>(null);
+    const [aiDraftNotice, setAiDraftNotice] = useState<Pick<
+        StoredAiPolicyDraft,
+        'summary' | 'warnings'
+    > | null>(null);
 
     const buildInitialForm = (
-        policy: AttendancePolicyItem | null,
+        policy: AttendancePolicyItem | AiPolicyDraftPayload | null,
     ): PolicyFormState => {
         const rules = policy?.rules_json ?? defaultRulesTemplate;
 
@@ -282,6 +296,39 @@ export default function AttendancePolicyIndex({
     const [geoCapturing, setGeoCapturing] = useState(false);
     const [geoCaptureError, setGeoCaptureError] = useState<string | null>(null);
 
+    useEffect(() => {
+        if (!canCreate || !tenantSlug) {
+            return;
+        }
+
+        const loadPendingDraft = () => {
+            const pending = consumePendingAiPolicyDraft(tenantSlug);
+            if (!pending) {
+                return;
+            }
+
+            setEditingPolicy(null);
+            setGeoCaptureError(null);
+            policyForm.clearErrors();
+            policyForm.setData(buildInitialForm(pending.draft));
+            setAiDraftNotice({
+                summary: pending.summary,
+                warnings: pending.warnings,
+            });
+            setFormDialogOpen(true);
+        };
+
+        loadPendingDraft();
+        window.addEventListener(AI_POLICY_DRAFT_READY_EVENT, loadPendingDraft);
+
+        return () =>
+            window.removeEventListener(
+                AI_POLICY_DRAFT_READY_EVENT,
+                loadPendingDraft,
+            );
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [canCreate, tenantSlug]);
+
     const hasActiveFilter =
         filters.search.trim() !== '' ||
         filters.pattern !== 'all' ||
@@ -326,6 +373,7 @@ export default function AttendancePolicyIndex({
 
     function openCreateDialog() {
         setEditingPolicy(null);
+        setAiDraftNotice(null);
         setGeoCaptureError(null);
         policyForm.clearErrors();
         policyForm.setData(buildInitialForm(null));
@@ -334,6 +382,7 @@ export default function AttendancePolicyIndex({
 
     function openEditDialog(policy: AttendancePolicyItem) {
         setEditingPolicy(policy);
+        setAiDraftNotice(null);
         setGeoCaptureError(null);
         policyForm.clearErrors();
         policyForm.setData(buildInitialForm(policy));
@@ -512,7 +561,10 @@ export default function AttendancePolicyIndex({
 
         policyForm.post(storePolicyRoute.url(), {
             preserveScroll: true,
-            onSuccess: () => setFormDialogOpen(false),
+            onSuccess: () => {
+                setAiDraftNotice(null);
+                setFormDialogOpen(false);
+            },
         });
     }
 
@@ -1199,6 +1251,9 @@ export default function AttendancePolicyIndex({
                 onOpenChange={(open) => {
                     if (!policyForm.processing) {
                         setFormDialogOpen(open);
+                        if (!open) {
+                            setAiDraftNotice(null);
+                        }
                     }
                 }}
             >
@@ -1214,6 +1269,33 @@ export default function AttendancePolicyIndex({
                             verifikasi, serta toleransi keterlambatan.
                         </DialogDescription>
                     </DialogHeader>
+
+                    {!editingPolicy && aiDraftNotice && (
+                        <Alert className="border-amber-300 bg-amber-50/70 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                            <AlertTriangle
+                                className="size-4"
+                                aria-hidden="true"
+                            />
+                            <AlertTitle className="text-xs font-semibold">
+                                Draf Dimuat dari Perintah AI
+                            </AlertTitle>
+                            <AlertDescription className="mt-1 space-y-1.5 text-xs">
+                                <p>
+                                    {aiDraftNotice.summary ||
+                                        'Tinjau seluruh aturan yang sudah terisi lalu klik Simpan Kebijakan untuk mengaktifkannya.'}
+                                </p>
+                                {aiDraftNotice.warnings.length > 0 && (
+                                    <ul className="list-disc space-y-0.5 pl-4">
+                                        {aiDraftNotice.warnings.map(
+                                            (warning, idx) => (
+                                                <li key={idx}>{warning}</li>
+                                            ),
+                                        )}
+                                    </ul>
+                                )}
+                            </AlertDescription>
+                        </Alert>
+                    )}
 
                     <form onSubmit={submitPolicyForm} className="space-y-5">
                         <div className="grid gap-4 sm:grid-cols-2">

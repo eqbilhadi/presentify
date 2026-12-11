@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Audit;
 
+use App\Models\AiUsageLog;
 use App\Models\Approval;
 use App\Models\Attendance;
 use App\Models\AttendanceCorrectionRequest;
@@ -60,6 +61,7 @@ class AuditTrailService
         Approval::class => 'Langkah Persetujuan',
         Role::class => 'Peran RBAC',
         Menu::class => 'Menu RBAC',
+        AiUsageLog::class => 'AI Command Bar',
     ];
 
     /**

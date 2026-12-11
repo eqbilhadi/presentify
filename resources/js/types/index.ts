@@ -1,3 +1,4 @@
+export type * from './ai';
 export type * from './attendance';
 export type * from './audit';
 export type * from './auth';
