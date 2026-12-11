@@ -92,17 +92,17 @@ Fokus: Mempercepat pengisian form izin/cuti/dinas luar sekaligus membantu verifi
 
 Fokus: Menyediakan asisten perintah cepat bagi admin/pimpinan untuk membaca data kehadiran dan menyusun draf kebijakan secara aman.
 
-- [ ] **Langkah 14.1: Tenant-Isolated Read-Only `TextToQueryService`**
+- [x] **Langkah 14.1: Tenant-Isolated Read-Only `TextToQueryService`**
     - OOP Service `App\Services\AI\TextToQueryService`: menyusun prompt dengan skema terbatas tabel tenant (`org_units`, `org_members`, `att_attendances`, `att_policies`, `att_leave_requests`, `att_overtime_requests`), memvalidasi SQL hasil AI dengan parser/whitelist ketat (hanya 1 statement `SELECT`, menolak DDL/DML, menolak akses tabel `users`, `sys_*`, `rbac_*`, `auth_*`), mengeksekusi query pada koneksi `tenant` dengan batas maksimal `100` baris, dan merangkum hasil.
     - Endpoint `POST /ai/command/query` pada `routes/tenant/ai.php` (`permission:ai.command_bar.use`) dengan pencatatan audit ke `AuditTrailService`.
     - Unit & feature test keamanan: memblokir query mutasi, multi-statement, akses tabel terlarang, serta memastikan isolasi koneksi tenant.
 
-- [ ] **Langkah 14.2: `TextToPolicyService` (Draft Generator Kebijakan Presensi)**
+- [x] **Langkah 14.2: `TextToPolicyService` (Draft Generator Kebijakan Presensi)**
     - OOP Service `App\Services\AI\TextToPolicyService`: mengubah deskripsi aturan bahasa natural menjadi payload terstruktur (`name`, `work_pattern`, `allowed_methods`, dan `rules_json` lengkap sesuai standar `StorePolicyRequest` termasuk zona waktu, toleransi harian/bulanan, dan geofence) tanpa langsung menyimpan ke database.
     - Endpoint `POST /ai/command/policy-draft` pada `routes/tenant/ai.php` (`permission:ai.command_bar.use` + `permission:policies.create`).
     - Unit & feature test validasi output JSON terhadap aturan `StorePolicyRequest`.
 
-- [ ] **Langkah 14.3: UI Global AI Command Bar (`Cmd+K`) & Integrasi Halaman Kebijakan**
+- [x] **Langkah 14.3: UI Global AI Command Bar (`Cmd+K`) & Integrasi Halaman Kebijakan**
     - Komponen React global (`resources/js/components/ai/command-bar.tsx` menggunakan `Command` / `Dialog` shadcn/ui): shortcut keyboard `Ctrl+K` / `Cmd+K` dan tombol pemicu di header sidebar (`resources/js/components/app-sidebar-header.tsx`) yang hanya tampil jika `can('ai.command_bar.use')`.
     - Menyediakan 2 tab fungsional: **Tanya Data** (_Text-to-Query_ dengan tabel hasil `tabular-nums`, pratinjau SQL _read-only_, empty/loading/error state) dan **Draf Kebijakan** (_Text-to-Policy_ dengan pratinjau aturan + tombol **Buka di Form Kebijakan** ke `/policies` membawa draf awal).
     - Pembaruan `resources/js/pages/tenant/attendance/policies/index.tsx` untuk menerima draf kebijakan dari Command Bar ke dialog buat kebijakan baru.

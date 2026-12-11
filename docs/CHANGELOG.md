@@ -8,6 +8,39 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ### 2026-12-11
 
+#### Ditambah — Langkah 14.3: UI Global AI Command Bar (`Cmd+K`) & Integrasi Halaman Kebijakan (Selesai Milestone 14)
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **239 passed (2630 assertions)** (`77.51 detik`); `npm run check:fix` (`vp check --fix`) -> **0 warning/error (127 file)**; `npm run build` (`vp build`) -> **2426 modul (0 error)**; `npx tsc --noEmit` -> **0 error**.
+
+- **Tipe & Jembatan Handoff Draf Kebijakan (`resources/js/types/ai.ts`, `resources/js/types/index.ts`, `resources/js/lib/ai-policy-draft.ts`):** Menambahkan tipe ketat `AiCommandQueryResult`, `AiPolicyDraftPayload`, `AiCommandPolicyDraftResult`, dan `StoredAiPolicyDraft`, serta helper `sessionStorage` berisolasi tenant (`savePendingAiPolicyDraft` / `consumePendingAiPolicyDraft`, TTL 15 menit + custom event) untuk membawa draf kebijakan dari Command Bar ke dialog pembuatan kebijakan.
+- **Komponen Global AI Command Bar (`resources/js/components/ai/command-bar.tsx`, `resources/js/components/app-sidebar-header.tsx`):**
+    - Memasang tombol pemicu **Perintah AI** (`Ctrl K` / `Cmd K`, target sentuh `44px` di mobile) di header sidebar yang hanya tampil pada konteks tenant aktif bagi pengguna dengan izin `ai.command_bar.use`.
+    - Menyediakan 2 tab fungsional berbasis shadcn/ui `Dialog` dan Wayfinder (`command.query`, `command.policyDraft`, `policies.index`):
+        - **Tanya Data:** form pertanyaan, contoh prompt cepat pada empty state, loading & error state inline, ringkasan + metadata `tabular-nums` (`row_count`, `execution_ms`, `model`), panel **Pratinjau SQL** read-only dengan **Salin SQL**, serta tabel hasil responsif `tabular-nums`.
+        - **Draf Kebijakan** (khusus pengguna yang juga memiliki `policies.create`): form instruksi (`Ctrl/Cmd+Enter`), contoh cepat, pratinjau struktur aturan (`timezone`, `working_days`, `allowed_methods`, toleransi, `geofence`, rincian `fixed`/`shifts`/`flexi`), banner catatan peninjauan/peringatan, dan tombol **Buka di Form Kebijakan**.
+- **Integrasi Halaman Kebijakan (`resources/js/pages/tenant/attendance/policies/index.tsx`):** Mendeteksi draf kebijakan masuk dari Command Bar (baik lintas halaman via Inertia maupun saat sudah berada di `/policies`), mengisi seluruh field `policyForm` secara otomatis, membuka dialog **Tambah Kebijakan Presensi**, dan menampilkan banner ringkasan beserta daftar peringatan peninjauan sebelum admin menekan simpan.
+
+#### Ditambah — Langkah 14.2: `TextToPolicyService` (Draft Generator Kebijakan Presensi)
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **239 passed (2630 assertions)** (`78.35 detik`); `./vendor/bin/pint --test` & `./vendor/bin/phpstan analyse` (berkas Langkah 14.2) -> **0 error**; `npm run build` (`vp build`) -> **2423 modul (0 error)**; `npx tsc --noEmit` -> **0 error**.
+
+- **Service Draft Generator & Normalisasi Skema (`app/Services/AI/TextToPolicyService.php`, `app/Services/AI/Drivers/MockAiDriver.php`):**
+    - `TextToPolicyService` mengubah instruksi bahasa natural menjadi draf kebijakan presensi terstruktur (`name`, `code`, `description`, `unit_id`, `target_position`, `work_pattern`, `priority`, `is_default`, `is_active`, dan `rules_json` lengkap termasuk `timezone`, `allowed_methods`, `working_days`, toleransi harian/bulanan, `geofence`, `allowed_ips`, serta aturan khusus `fixed`/`shifts`/`flexi`) tanpa menyimpan ke `att_policies`.
+    - Memvalidasi langsung hasil normalisasi terhadap seluruh aturan `StorePolicyRequest`, menonaktifkan `geofence.enabled` dengan peringatan eksplisit apabila koordinat belum disebutkan, menyelesaikan bentrok kode kebijakan eksisting secara otomatis, memverifikasi `unit_id` terhadap unit aktif tenant, serta mencatat jejak ke `AuditTrailService` dan `sys_ai_usage_logs` (`feature = policy_draft`).
+    - Memperluas `MockAiDriver` untuk menghasilkan payload deterministik `policy_draft` pada pola `fixed`, `shift` (termasuk `crosses_midnight`), dan `flexi`.
+- **FormRequest, Thin Controller & Route 1-Level (`CommandPolicyDraftRequest.php`, `CommandBarController.php`, `routes/tenant/ai.php`):** Menambahkan endpoint `POST /ai/command/policy-draft` (`tenant.ai.command.policy-draft`) berproteksi ganda `permission:ai.command_bar.use` + `permission:policies.create` dengan penanganan `429` (kuota habis) dan `422` (validasi/AI error).
+- **Unit & Feature Tests (`tests/Unit/AI/TextToPolicyServiceTest.php`, `tests/Feature/AI/TextToPolicyCommandBarTest.php`):** Menguji normalisasi dan validasi `StorePolicyRequest` untuk pola `fixed`/`shift`/`flexi`, alias zona waktu (`WIB`/`WITA`/`WIT`), peringatan geofence & bentrok kode, isolasi domain Central (`404`), proteksi ganda permission (`403`), jaminan non-persisten saat generate draf serta kompatibilitas langsung untuk disimpan via `POST /policies`, dan penegakan kuota AI (`429`).
+
+#### Ditambah — Langkah 14.1: Tenant-Isolated Read-Only `TextToQueryService`
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **233 passed (2569 assertions)** (`86.32 detik`); `./vendor/bin/pint --test` & `./vendor/bin/phpstan analyse` (berkas Langkah 14.1) -> **0 error**; `npx tsc --noEmit` -> **0 error**; `npm run build` (`vp build`) -> **2423 modul (0 error)**.
+
+- **Validator SQL Read-Only & Service Text-to-Query (`app/Services/AI/ReadOnlySqlValidator.php`, `TextToQueryService.php`, `Exceptions/InvalidAiSqlException.php`, `Drivers/MockAiDriver.php`):**
+    - `ReadOnlySqlValidator` menegakkan whitelist ketat: hanya 1 statement `SELECT`, menolak komentar SQL (`--`, `/*`, `#`), multi-statement, DDL/DML/locking read, akses lintas skema/database, tabel terlarang (`users`, `sys_*`, `rbac_*`, `auth_*`, `kiosk_*`, `log_*`, `sqlite_*`, `information_schema`), serta kolom sensitif (`device_fingerprint`, `offline_payload_signature`, `password`, `token_hash`, `totp_secret`), dan membatasi hasil maksimal `100` baris (`LIMIT 100`).
+    - `TextToQueryService` menyusun prompt skema 6 tabel tenant terwhitelist (`org_units`, `org_members`, `att_attendances`, `att_policies`, `att_leave_requests`, `att_overtime_requests`), memvalidasi SQL hasil AI melalui `ReadOnlySqlValidator`, mengeksekusinya khusus pada koneksi `tenant`, merangkum hasil, serta mencatat eksekusi ke `AuditTrailService`.
+- **FormRequest, Thin Controller & Route 1-Level (`CommandQueryRequest.php`, `CommandBarController.php`, `routes/tenant/ai.php`, `AuditTrailService.php`):** Menambahkan endpoint `POST /ai/command/query` (`tenant.ai.command.query`) berproteksi `permission:ai.command_bar.use` dengan penanganan error `429` (kuota habis) dan `422` (SQL tidak valid).
+- **Unit & Feature Tests (`tests/Unit/AI/ReadOnlySqlValidatorTest.php`, `tests/Feature/AI/TextToQueryCommandBarTest.php`):** Menguji 21 pola serangan SQL berbahaya (mutasi, multi-statement, komentar, akses tabel/kolom terlarang), isolasi domain Central (`404`), proteksi `permission:ai.command_bar.use` (`403`), isolasi database antar tenant, pencatatan audit trail & log Central DB, serta penolakan kuota habis (`429`).
+
 #### Ditambah — Langkah 13.2: UI Auto-Fill OCR & Validasi Surat di Form Izin & Kotak Persetujuan (Selesai Milestone 13)
 
 **Verifikasi:** `php artisan test --parallel --processes=4` -> **209 passed (2518 assertions)** (`83.23 detik`); `./vendor/bin/pint --test` & `./vendor/bin/phpstan analyse` -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (124 file)**; `npx tsc --noEmit` -> **0 error**; `npm run build` (`vp build`) -> **2423 modul (0 error)**.
