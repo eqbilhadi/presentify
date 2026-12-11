@@ -84,11 +84,20 @@ Modul RBAC bersifat **Universal** (berjalan di Central DB untuk pengelola SaaS m
 - **F3.3 AI Command Bar (`Cmd+K`):** Integrasi komponen `Command` shadcn/ui untuk **Text-to-Query** (terisolasi per database tenant) dan **Text-to-Policy** (penyusunan draf JSON _policy_ dari kalimat natural).
 - **F3.4 Panel Monitoring & Pengaturan Kuota AI Tenant (Central Superadmin):** Dasbor terpusat bagi Superadmin SaaS di domain Central untuk memantau pemakaian token AI lintas instansi per bulan (`sys_ai_quotas`) serta log aktivitas/latensi/status pemanggilan AI per fitur (`sys_ai_usage_logs`), mengatur batas kuota bulanan (`monthly_token_limit`), dan mengaktifkan/menonaktifkan layanan AI (`is_enabled`) per instansi.
 
-### Fase 4: Analitik Prediktif & Enterprise
+### Fase 4: Penyempurnaan Admin SaaS (Central Superadmin)
 
-- **F4.1 Early Warning System (_Burnout_ & Kedisiplinan):** Analisis tren mingguan untuk mendeteksi perubahan pola mikro keterlambatan atau jam pulang tidak wajar.
-- **F4.2 AI Shift & Roster Optimizer:** Rekomendasi penyusunan jadwal shift otomatis berbasis histori ketidakhadiran musiman.
-- **F4.3 AI Briefing Pimpinan:** Ringkasan otomatis kondisi kehadiran per unit kerja dalam 2–3 kalimat melalui Laravel Scheduler/Queue.
+- **F4.1 Manajemen Tenant & Provisioning (Central Superadmin):** Pengelolaan siklus hidup instansi dari UI Central (`/tenants`, terproteksi `tenants.*` / `tenants.manage`): provisioning tenant baru (membuat `sys_tenants`, `sys_domains`, database `presentify_tenant_*`, seeder default, dan akun Admin Tenant pertama), edit profil/domain, aksi **Suspend / Aktifkan** (`is_active`), pengelolaan pemetaan pengguna & admin instansi (`sys_tenant_user`), serta penghapusan tenant secara aman.
+- **F4.2 Central System Audit Log (`system.audit.view`):** Pencatatan jejak aktivitas _immutable_ tingkat platform pada Central DB (`sys_audit_trails`) untuk setiap aksi sensitif (provisioning/suspend/hapus tenant, pembaruan kuota AI, pengelolaan user/role Central, retry/flush job, dan sesi impersonation).
+- **F4.3 Dashboard Eksekutif Central (`/dashboard` Konteks Central):** Ringkasan real-time lintas sistem bagi Superadmin SaaS berupa total instansi aktif/suspend, total akun pengguna global, ringkasan pemakaian kuota AI bulan berjalan, status antrean `jobs`/`failed_jobs`, serta daftar tenant terbaru dan tenant yang mendekati batas kuota.
+- **F4.4 Monitoring Queue & Failed Jobs (Central Superadmin):** Panel pemantauan antrean job asinkron (`jobs`) dan daftar job gagal (`failed_jobs`) dengan detail exception serta aksi **Retry** dan **Hapus/Flush** langsung dari UI Central.
+- **F4.5 Support Impersonation Ter-Audit:** Fasilitas bagi Superadmin SaaS untuk masuk sementara sebagai Admin Tenant via _One-Time SSO Token_ (`auth_sso_tokens`) guna membantu troubleshooting tanpa meminta kata sandi pengguna, dilengkapi banner penanda sesi dukungan dan pencatatan otomatis ke `sys_audit_trails`.
+- **F4.6 Paket Langganan & Pengumuman Global (Tahap Lanjut — `plans.manage`):** Pengelompokan tenant ke dalam paket/tier langganan (batas pegawai, kuota AI default, dan modul aktif) serta banner pengumuman pemeliharaan global.
+
+### Fase 5: Analitik Prediktif & Enterprise
+
+- **F5.1 Early Warning System (_Burnout_ & Kedisiplinan):** Analisis tren mingguan untuk mendeteksi perubahan pola mikro keterlambatan atau jam pulang tidak wajar.
+- **F5.2 AI Shift & Roster Optimizer:** Rekomendasi penyusunan jadwal shift otomatis berbasis histori ketidakhadiran musiman.
+- **F5.3 AI Briefing Pimpinan:** Ringkasan otomatis kondisi kehadiran per unit kerja dalam 2–3 kalimat melalui Laravel Scheduler/Queue.
 
 ## 5. Arsitektur Data Inti (Konseptual)
 
@@ -104,6 +113,7 @@ Modul RBAC bersifat **Universal** (berjalan di Central DB untuk pengelola SaaS m
 | `sys_tenant_user`   | Pemetaan keanggotaan user global ke tenant                       | `tenant_id`, `user_id`, `is_active`, `last_accessed_at`                                                                                                                   |
 | `sys_ai_quotas`     | Batas kuota & pemakaian token AI bulanan per tenant              | `tenant_id`, `period_month`, `monthly_token_limit`, `tokens_used`, `is_enabled`                                                                                           |
 | `sys_ai_usage_logs` | Log pemakaian token, latensi & status pemanggilan AI per fitur   | `tenant_id`, `user_id`, `feature`, `model`, `prompt_tokens`, `completion_tokens`, `latency_ms`, `status`                                                                  |
+| `sys_audit_trails`  | Jejak aktivitas _immutable_ Admin SaaS di Central DB             | `id`, `actor_user_id`, `tenant_id`, `action`, `auditable_type`, `auditable_id`, `summary`, `before_json`, `after_json`, `ip_address`                                      |
 | `rbac_*`            | Skema RBAC Central (Superadmin SaaS)                             | `rbac_roles`, `rbac_permissions`, `rbac_model_has_roles`, `rbac_model_has_permissions`, `rbac_role_has_permissions`, `rbac_menus`, `rbac_menu_roles`, `rbac_menu_actions` |
 
 ### 5.2 Tenant Database (Per Instansi)
@@ -136,5 +146,6 @@ Modul RBAC bersifat **Universal** (berjalan di Central DB untuk pengelola SaaS m
 | :--------------------------------- | :------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Fase 1 (Core & Fondasi)**        | Minggu 1–4                      | Central SSO + OTP Email, Multi-DB Tenancy, 3-Layer Middleware Routing, Universal Spatie RBAC & Dynamic Menu, Unit Hierarchy + Delegasi, Dynamic Policy Engine |
 | **Fase 2 (Diferensiasi Lapangan)** | Minggu 5–7                      | Browser Liveness Detection, Anti-Fraud GPS/Device, PWA Offline Queue, Mode Kiosk                                                                              |
-| **Fase 3 (AI Praktis)**            | Minggu 8–10                     | Laravel Queue AI OCR Surat, AI Command Bar (`Cmd+K`), AI Fraud Scoring                                                                                        |
-| **Fase 4 (Enterprise)**            | Pasca-rilis (Data >= 1–2 bulan) | Early Warning Burnout, AI Roster Optimizer, AI Briefing Pimpinan                                                                                              |
+| **Fase 3 (AI Praktis)**            | Minggu 8–10                     | Laravel Queue AI OCR Surat, AI Command Bar (`Cmd+K`), AI Fraud Scoring, Kuota AI Tenant                                                                       |
+| **Fase 4 (Admin SaaS Central)**    | Minggu 11–12                    | Manajemen Tenant & Provisioning (`/tenants`), Central Audit Log (`sys_audit_trails`), Dashboard Eksekutif Central, Queue Monitor, Support Impersonation       |
+| **Fase 5 (Enterprise)**            | Pasca-rilis (Data >= 1–2 bulan) | Early Warning Burnout, AI Roster Optimizer, AI Briefing Pimpinan                                                                                              |
