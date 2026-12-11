@@ -35,6 +35,7 @@ class StoreLeaveRequestRequest extends FormRequest
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],
             'reason' => ['required', 'string', 'min:5', 'max:2000'],
             'custom_data' => ['nullable', 'array'],
+            'attachment' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
         ];
     }
 
@@ -54,6 +55,9 @@ class StoreLeaveRequestRequest extends FormRequest
             'reason.required' => 'Alasan atau keperluan pengajuan wajib diisi.',
             'reason.min' => 'Alasan pengajuan minimal 5 karakter.',
             'reason.max' => 'Alasan pengajuan maksimal 2000 karakter.',
+            'attachment.file' => 'Lampiran surat harus berupa berkas yang valid.',
+            'attachment.mimes' => 'Format lampiran surat hanya mendukung JPG, JPEG, PNG, WEBP, atau PDF.',
+            'attachment.max' => 'Ukuran berkas lampiran maksimal 5 MB.',
         ];
     }
 }

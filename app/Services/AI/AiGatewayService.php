@@ -32,14 +32,14 @@ class AiGatewayService
 
     public function resolveDriver(?string $driverName = null): AiDriverInterface
     {
-        $name = $driverName ?? (string) config('ai.default', 'mock');
+        $name = strtolower(trim($driverName ?? (string) config('ai.default', 'mock')));
         $timeout = (int) config('ai.timeout', 30);
 
         return match ($name) {
             'gemini' => new GeminiAiDriver(
                 apiKey: is_string(config('ai.drivers.gemini.api_key')) ? config('ai.drivers.gemini.api_key') : null,
                 baseUrl: (string) config('ai.drivers.gemini.base_url', 'https://generativelanguage.googleapis.com/v1beta'),
-                model: (string) config('ai.drivers.gemini.model', 'gemini-2.5-flash'),
+                model: (string) config('ai.drivers.gemini.model', 'gemini-3.5-flash-lite'),
                 timeoutSeconds: $timeout,
             ),
             'openai_compatible' => new OpenAiCompatibleAiDriver(

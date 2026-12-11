@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Workflow;
 
+use App\Jobs\AI\ProcessLeaveDocumentOcrJob;
 use App\Models\Approval;
 use App\Models\Attendance;
 use App\Models\AttendanceCorrectionRequest;
@@ -13,9 +14,11 @@ use App\Models\LeaveRequest;
 use App\Models\Member;
 use App\Models\OvertimeRequest;
 use App\Models\Role;
+use App\Models\Tenant;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\Workflow;
+use App\Services\AI\DocumentOcrService;
 use App\Services\Attendance\AttendanceAbsenceService;
 use App\Services\Attendance\AttendanceOverrideService;
 use App\Services\Attendance\CustomFieldBuilderService;
@@ -25,9 +28,12 @@ use App\Services\Organization\UnitHierarchyService;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class ApprovalExecutionService
 {
@@ -41,6 +47,7 @@ class ApprovalExecutionService
         private readonly UnitHierarchyService $unitHierarchyService,
         private readonly AttendanceAbsenceService $attendanceAbsenceService,
         private readonly AttendanceOverrideService $attendanceOverrideService,
+        private readonly DocumentOcrService $documentOcrService,
     ) {}
 
     public function resolveActiveMemberForUser(User $user): Member
@@ -65,8 +72,13 @@ class ApprovalExecutionService
      *     custom_data?: array<string, mixed>|null,
      * }  $data
      */
-    public function submitLeaveRequest(Member $requester, array $data, ?CarbonInterface $at = null): LeaveRequest
-    {
+    public function submitLeaveRequest(
+        Member $requester,
+        array $data,
+        ?CarbonInterface $at = null,
+        ?UploadedFile $attachment = null,
+        ?User $actorUser = null,
+    ): LeaveRequest {
         if (! $requester->is_active || $requester->status !== 'active') {
             throw ValidationException::withMessages([
                 'member' => 'Hanya pegawai aktif yang dapat mengajukan izin atau cuti.',
@@ -104,52 +116,73 @@ class ApprovalExecutionService
 
         $requester->loadMissing(['unit.parent']);
 
-        return DB::transaction(function () use (
-            $requester,
-            $policy,
-            $workflow,
-            $data,
-            $startDate,
-            $endDate,
-            $validatedCustomData,
-            $now,
-        ): LeaveRequest {
-            /** @var LeaveRequest $leaveRequest */
-            $leaveRequest = LeaveRequest::query()->create([
-                'member_id' => $requester->id,
-                'unit_id' => $requester->unit_id,
-                'policy_id' => $policy?->id,
-                'workflow_id' => $workflow->id,
-                'request_type' => (string) $data['request_type'],
-                'start_date' => $startDate->toDateString(),
-                'end_date' => $endDate->toDateString(),
-                'total_days' => (int) $startDate->diffInDays($endDate) + 1,
-                'reason' => trim((string) $data['reason']),
-                'custom_data' => $validatedCustomData === [] ? null : $validatedCustomData,
-                'status' => LeaveRequest::STATUS_PENDING,
-                'current_step' => 1,
-                'submitted_at' => $now,
-            ]);
+        $attachmentPath = $attachment instanceof UploadedFile
+            ? $this->documentOcrService->storeAttachment($attachment, $requester, $now)
+            : null;
 
-            $this->createApprovalSteps($leaveRequest, $requester, $workflow, $now);
-
-            $firstPending = $leaveRequest->approvals()
-                ->where('status', Approval::STATUS_PENDING)
-                ->orderBy('step_order')
-                ->first();
-
-            if ($firstPending instanceof Approval) {
-                $leaveRequest->update(['current_step' => $firstPending->step_order]);
-            } else {
-                $leaveRequest->update([
-                    'status' => LeaveRequest::STATUS_APPROVED,
-                    'current_step' => count($workflow->steps_json),
-                    'decided_at' => $now,
+        try {
+            $createdLeave = DB::transaction(function () use (
+                $requester,
+                $policy,
+                $workflow,
+                $data,
+                $startDate,
+                $endDate,
+                $validatedCustomData,
+                $attachmentPath,
+                $now,
+            ): LeaveRequest {
+                /** @var LeaveRequest $leaveRequest */
+                $leaveRequest = LeaveRequest::query()->create([
+                    'member_id' => $requester->id,
+                    'unit_id' => $requester->unit_id,
+                    'policy_id' => $policy?->id,
+                    'workflow_id' => $workflow->id,
+                    'request_type' => (string) $data['request_type'],
+                    'start_date' => $startDate->toDateString(),
+                    'end_date' => $endDate->toDateString(),
+                    'total_days' => (int) $startDate->diffInDays($endDate) + 1,
+                    'reason' => trim((string) $data['reason']),
+                    'custom_data' => $validatedCustomData === [] ? null : $validatedCustomData,
+                    'attachment_path' => $attachmentPath,
+                    'status' => LeaveRequest::STATUS_PENDING,
+                    'current_step' => 1,
+                    'submitted_at' => $now,
                 ]);
-                $this->attendanceAbsenceService->syncApprovedLeaveRequest($leaveRequest->refresh());
+
+                $this->createApprovalSteps($leaveRequest, $requester, $workflow, $now);
+
+                $firstPending = $leaveRequest->approvals()
+                    ->where('status', Approval::STATUS_PENDING)
+                    ->orderBy('step_order')
+                    ->first();
+
+                if ($firstPending instanceof Approval) {
+                    $leaveRequest->update(['current_step' => $firstPending->step_order]);
+                } else {
+                    $leaveRequest->update([
+                        'status' => LeaveRequest::STATUS_APPROVED,
+                        'current_step' => count($workflow->steps_json),
+                        'decided_at' => $now,
+                    ]);
+                    $this->attendanceAbsenceService->syncApprovedLeaveRequest($leaveRequest->refresh());
+                }
+
+                return $leaveRequest->refresh();
+            });
+
+            if ($attachmentPath !== null) {
+                $tenant = tenancy()->initialized ? tenancy()->tenant : null;
+                $tenantId = $tenant instanceof Tenant ? (string) $tenant->getTenantKey() : null;
+
+                ProcessLeaveDocumentOcrJob::dispatch(
+                    leaveRequestId: $createdLeave->id,
+                    actorUserId: $actorUser instanceof User ? $actorUser->id : $requester->global_user_id,
+                    tenantId: $tenantId,
+                )->afterCommit();
             }
 
-            return $leaveRequest->refresh()->load([
+            return $createdLeave->refresh()->load([
                 'member:id,name,nip,position,unit_id',
                 'unit:id,name,code,path,depth,parent_id,leader_member_id',
                 'policy:id,name,code,custom_fields_schema',
@@ -160,7 +193,13 @@ class ApprovalExecutionService
                 'approvals.delegation.fromMember:id,name',
                 'approvals.approverRole:id,name',
             ]);
-        });
+        } catch (Throwable $exception) {
+            if ($attachmentPath !== null) {
+                Storage::disk('local')->delete($attachmentPath);
+            }
+
+            throw $exception;
+        }
     }
 
     public function cancelLeaveRequest(Member $actor, LeaveRequest $leaveRequest, ?CarbonInterface $at = null): LeaveRequest
@@ -893,6 +932,55 @@ class ApprovalExecutionService
         }
 
         return $user->can(self::APPROVE_ALL_UNITS_PERMISSION);
+    }
+
+    public function canMemberAccessLeaveAttachment(
+        Member $actor,
+        LeaveRequest $leaveRequest,
+        ?User $actorUser = null,
+        ?CarbonInterface $at = null,
+    ): bool {
+        if (! $actor->is_active || $actor->status !== 'active') {
+            return false;
+        }
+
+        if ($leaveRequest->member_id === $actor->id) {
+            return true;
+        }
+
+        if ($this->memberCanApproveAllUnits($actor, $actorUser)) {
+            return true;
+        }
+
+        $leaveRequest->loadMissing(['approvals', 'member:id,unit_id']);
+
+        foreach ($leaveRequest->approvals as $step) {
+            if ($step->assigned_member_id === $actor->id || $step->acted_by_member_id === $actor->id) {
+                return true;
+            }
+
+            if ($step->approver_role_id !== null && $this->memberHasRole($actor, $step->approver_role_id)) {
+                return true;
+            }
+        }
+
+        $targetUnitId = $leaveRequest->unit_id ?? $leaveRequest->member->unit_id;
+        $targetUnit = $targetUnitId !== null ? Unit::query()->find($targetUnitId) : null;
+
+        if ($targetUnit instanceof Unit) {
+            if ($this->leadsUnitDirectlyOrAncestor($actor, $targetUnit)) {
+                return true;
+            }
+
+            $point = $at !== null ? CarbonImmutable::instance($at) : CarbonImmutable::now();
+            $delegation = $this->findActiveDelegationForScope($actor, $targetUnit, $point);
+
+            if ($delegation instanceof Delegation) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -2113,6 +2201,11 @@ class ApprovalExecutionService
             'custom_fields_schema' => $leave->policy instanceof AttendancePolicy && is_array($leave->policy->custom_fields_schema)
                 ? array_values($leave->policy->custom_fields_schema)
                 : [],
+            'has_attachment' => is_string($leave->attachment_path) && trim($leave->attachment_path) !== '',
+            'attachment_name' => is_string($leave->attachment_path) && trim($leave->attachment_path) !== ''
+                ? basename($leave->attachment_path)
+                : null,
+            'ocr_payload' => $leave->ocr_payload,
             'status' => $leave->status,
             'current_step' => $leave->current_step,
             'submitted_at' => $leave->submitted_at?->toIso8601String(),

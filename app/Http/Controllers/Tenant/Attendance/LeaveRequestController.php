@@ -5,20 +5,29 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Tenant\Attendance;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Tenant\Attendance\OcrPreviewRequest;
 use App\Http\Requests\Tenant\Attendance\StoreLeaveRequestRequest;
 use App\Models\LeaveRequest;
 use App\Models\Member;
 use App\Models\User;
+use App\Services\AI\DocumentOcrService;
+use App\Services\AI\Exceptions\AiGatewayException;
+use App\Services\AI\Exceptions\AiQuotaExceededException;
 use App\Services\Workflow\ApprovalExecutionService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class LeaveRequestController extends Controller
 {
     public function __construct(
         private readonly ApprovalExecutionService $approvalExecutionService,
+        private readonly DocumentOcrService $documentOcrService,
     ) {}
 
     public function index(Request $request): Response
@@ -74,7 +83,15 @@ class LeaveRequestController extends Controller
          */
         $payload = $request->validated();
 
-        $leaveRequest = $this->approvalExecutionService->submitLeaveRequest($requester, $payload);
+        $attachment = $request->file('attachment');
+        $uploadedAttachment = $attachment instanceof UploadedFile ? $attachment : null;
+
+        $leaveRequest = $this->approvalExecutionService->submitLeaveRequest(
+            requester: $requester,
+            data: $payload,
+            attachment: $uploadedAttachment,
+            actorUser: $user,
+        );
 
         Inertia::flash('toast', [
             'type' => 'success',
@@ -84,6 +101,72 @@ class LeaveRequestController extends Controller
         ]);
 
         return to_route('tenant.leave-requests.index');
+    }
+
+    public function ocrPreview(OcrPreviewRequest $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $requester = $this->approvalExecutionService->resolveActiveMemberForUser($user);
+
+        $attachment = $request->file('attachment');
+        if (! $attachment instanceof UploadedFile) {
+            return response()->json([
+                'message' => 'Berkas lampiran surat wajib diunggah.',
+            ], 422);
+        }
+
+        /** @var array{request_type?: string|null, start_date?: string|null, end_date?: string|null} $validated */
+        $validated = $request->validated();
+
+        try {
+            $payload = $this->documentOcrService->previewUploadedDocument(
+                file: $attachment,
+                expectedStartDate: $validated['start_date'] ?? null,
+                expectedEndDate: $validated['end_date'] ?? null,
+                requestType: $validated['request_type'] ?? null,
+                memberName: $requester->name,
+                actorUserId: $user->id,
+            );
+
+            return response()->json([
+                'ocr' => $payload,
+            ]);
+        } catch (AiQuotaExceededException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+            ], 429);
+        } catch (AiGatewayException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+            ], 422);
+        }
+    }
+
+    public function downloadAttachment(Request $request, LeaveRequest $leaveRequest): StreamedResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $actor = $this->approvalExecutionService->resolveActiveMemberForUser($user);
+
+        if (! $this->approvalExecutionService->canMemberAccessLeaveAttachment($actor, $leaveRequest, $user)) {
+            abort(403, 'Anda tidak berwenang mengakses lampiran pengajuan ini.');
+        }
+
+        $path = $leaveRequest->attachment_path;
+        if (! is_string($path) || trim($path) === '' || ! Storage::disk('local')->exists($path)) {
+            abort(404, 'Lampiran surat tidak ditemukan.');
+        }
+
+        $headers = [
+            'Cache-Control' => 'private, no-store, no-cache, must-revalidate',
+        ];
+
+        if ($request->boolean('inline')) {
+            return Storage::disk('local')->response($path, basename($path), $headers);
+        }
+
+        return Storage::disk('local')->download($path, basename($path), $headers);
     }
 
     public function cancel(Request $request, LeaveRequest $leaveRequest): RedirectResponse

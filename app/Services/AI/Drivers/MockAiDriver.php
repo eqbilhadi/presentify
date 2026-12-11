@@ -112,6 +112,48 @@ class MockAiDriver implements AiDriverInterface
                 'scene_mismatch_score' => 5,
                 'summary' => 'Tidak ditemukan indikasi pantulan layar atau anomali latar belakang pada foto.',
             ];
+        } elseif ($feature === 'ocr_document') {
+            $requestTypeHint = is_string($options['request_type'] ?? null) ? $options['request_type'] : 'sick';
+            $startHint = is_string($options['expected_start_date'] ?? null) && $options['expected_start_date'] !== ''
+                ? $options['expected_start_date']
+                : now()->toDateString();
+            $endHint = is_string($options['expected_end_date'] ?? null) && $options['expected_end_date'] !== ''
+                ? $options['expected_end_date']
+                : $startHint;
+
+            $documentType = match ($requestTypeHint) {
+                'official_travel' => 'official_travel_order',
+                'leave' => 'leave_letter',
+                'permit' => 'permit_letter',
+                default => 'sick_letter',
+            };
+
+            $issuerName = match ($requestTypeHint) {
+                'official_travel' => 'Sekretariat Instansi',
+                'leave' => 'Bagian Kepegawaian',
+                'permit' => 'Pimpinan Unit Kerja',
+                default => 'RSUD Harapan Bangsa',
+            };
+
+            $summaryReason = match ($requestTypeHint) {
+                'official_travel' => 'Penugasan dinas luar sesuai surat perintah tugas.',
+                'leave' => 'Permohonan cuti pegawai sesuai surat keterangan.',
+                'permit' => 'Izin keperluan penting sesuai surat keterangan.',
+                default => 'Istirahat medis sesuai surat keterangan dokter.',
+            };
+
+            $payload = [
+                'document_type' => $documentType,
+                'document_number' => 'SK-'.now()->format('Ymd').'-001',
+                'issuer_name' => $issuerName,
+                'extracted_start_date' => $startHint,
+                'extracted_end_date' => $endHint,
+                'patient_or_employee_name' => is_string($options['member_name'] ?? null) && $options['member_name'] !== ''
+                    ? $options['member_name']
+                    : 'Pegawai Pemohon',
+                'summary_reason' => $summaryReason,
+                'confidence' => 0.94,
+            ];
         } else {
             $payload = [
                 'status' => 'ok',

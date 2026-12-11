@@ -89,6 +89,12 @@ Route::middleware(['auth', 'verified'])
         Route::post('/', [LeaveRequestController::class, 'store'])
             ->middleware('permission:leaves.create')
             ->name('store');
+        Route::post('/ocr-preview', [LeaveRequestController::class, 'ocrPreview'])
+            ->middleware('permission:leaves.create')
+            ->name('ocr-preview');
+        Route::get('/{leaveRequest}/attachment', [LeaveRequestController::class, 'downloadAttachment'])
+            ->middleware('permission:leaves.view|approvals.view')
+            ->name('attachment');
         Route::patch('/{leaveRequest}/cancel', [LeaveRequestController::class, 'cancel'])
             ->middleware('permission:leaves.update')
             ->name('cancel');

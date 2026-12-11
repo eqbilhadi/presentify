@@ -123,7 +123,12 @@ class GeminiAiDriver implements AiDriverInterface
             ->post($url, $body);
 
         if ($response->failed()) {
-            throw new AiGatewayException('Permintaan ke Gemini API gagal: HTTP '.$response->status());
+            $apiMessage = data_get($response->json(), 'error.message');
+            $suffix = is_string($apiMessage) && trim($apiMessage) !== ''
+                ? ': '.trim($apiMessage)
+                : '';
+
+            throw new AiGatewayException('Permintaan ke Gemini API gagal: HTTP '.$response->status().$suffix);
         }
 
         /** @var array<string, mixed> $data */
