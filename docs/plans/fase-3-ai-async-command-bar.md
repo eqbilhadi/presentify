@@ -113,12 +113,12 @@ Fokus: Menyediakan asisten perintah cepat bagi admin/pimpinan untuk membaca data
 
 Fokus: Memberikan visibilitas penuh dan kendali batas kuota token AI per instansi kepada Superadmin SaaS di domain Central tanpa menyentuh database tenant.
 
-- [ ] **Langkah 15.1: Backend Monitoring & Pengaturan Kuota AI Tenant (Central DB)**
+- [x] **Langkah 15.1: Backend Monitoring & Pengaturan Kuota AI Tenant (Central DB)**
     - OOP Service `App\Services\AI\CentralAiQuotaManagementService`: agregasi kuota bulanan (`sys_ai_quotas`) lintas seluruh tenant (`sys_tenants`), statistik pemakaian & rincian log per fitur/status (`sys_ai_usage_logs`), serta pembaruan `monthly_token_limit` dan `is_enabled` (termasuk reset/penyesuaian kuota periode aktif).
     - FormRequest `UpdateTenantAiQuotaRequest`, Thin Controller `App\Http\Controllers\Central\AiQuotaController` (`index`, `update`), dan rute 1-level di `routes/central/tenancy.php` (`GET /ai-quotas` berproteksi `permission:tenants.view`, `PATCH /ai-quotas/{tenant}` berproteksi `permission:tenants.update`).
     - Feature test isolasi domain (404 di subdomain tenant), proteksi permission Central (`403` untuk non-Superadmin), pembaruan batas kuota & toggle status AI tenant, serta filter log pemakaian.
 
-- [ ] **Langkah 15.2: UI Panel Monitoring & Pengaturan Kuota AI Tenant (Central React)**
+- [x] **Langkah 15.2: UI Panel Monitoring & Pengaturan Kuota AI Tenant (Central React)**
     - Perbarui `CentralMenuSeeder` untuk menambahkan menu `Kuota AI Tenant` (`/ai-quotas`, `permission_prefix: 'tenants'` atau sub-menu di bawah `Manajemen Tenant`).
     - Frontend React (`resources/js/pages/central/ai-quotas/index.tsx`, shadcn/ui + Wayfinder):
         - Ringkasan metrik agregat (`tabular-nums`: total token terpakai bulan ini, jumlah tenant aktif AI, jumlah tenant mendekati/melebihi batas, total request gagal/quota exceeded).

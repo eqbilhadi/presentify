@@ -8,6 +8,29 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ### 2026-12-11
 
+#### Ditambah — Langkah 15.2: UI Panel Monitoring & Pengaturan Kuota AI Tenant (Selesai Milestone 15 & Fase 3)
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **243 passed (2714 assertions)** (`93.14 detik`); `./vendor/bin/pint --test` & `./vendor/bin/phpstan analyse` (berkas Langkah 15.2) -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (128 file)**; `npm run build` (`vp build`) -> **2428 modul (0 error)**; `npx tsc --noEmit` -> **0 error**.
+
+- **Menu Central (`database/seeders/CentralMenuSeeder.php`):** Menambahkan menu `Kuota AI Tenant` (`/ai-quotas`, `route_name: central.ai-quotas.index`, ikon `Activity`, `sort_num: 25`) untuk peran `superadmin_saas` secara idempoten tanpa menduplikasi `Manajemen Tenant`.
+- **Tipe & Halaman Panel Kuota AI Central (`resources/js/types/ai.ts`, `resources/js/pages/central/ai-quotas/index.tsx`):**
+    - Menampilkan 4 metrik agregat `tabular-nums` (total token terpakai terhadap batas aktif, jumlah instansi AI aktif, jumlah instansi mendekati/melebihi batas `>= 80%`, total request gagal/kuota habis) serta distribusi pemakaian per fitur (`fraud_scoring`, `ocr_document`, `command_bar`, `policy_draft`) dan selector periode bulan (`YYYY-MM`).
+    - Menyediakan 2 tab fungsional berbasis shadcn/ui dan Wayfinder (`central.ai-quotas.index`, `central.ai-quotas.update`):
+        - **Kuota per Instansi:** pencarian instansi, tabel desktop & kartu mobile (`tabular-nums`, progress bar pemakaian warna adaptif, sisa token, status aktif/nonaktif), serta dialog **Atur Kuota** (khusus `can('tenants.update')`) dengan preset kuota cepat, toggle aktif/nonaktif layanan AI, dan opsi reset pemakaian periode aktif ke `0`.
+        - **Log Pemakaian AI:** filter instansi, fitur AI, dan status (`success`, `quota_exceeded`, `failed`), tabel desktop & kartu mobile (`tabular-nums` waktu, token input/output, latensi ms, pesan error inline), lengkap dengan empty/loading/error state.
+- **Feature Tests (`tests/Feature/AI/CentralAiQuotaManagementTest.php`):** Menambahkan verifikasi render Inertia `central/ai-quotas/index` beserta seluruh props dan idempotensi seeding menu `Kuota AI Tenant` di `CentralMenuSeeder`.
+
+#### Ditambah — Langkah 15.1: Backend Monitoring & Pengaturan Kuota AI Tenant (Central DB — PRD F3.4)
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **242 passed (2690 assertions)** (`83.08 detik`); `./vendor/bin/pint --test` & `./vendor/bin/phpstan analyse` (berkas Langkah 15.1) -> **0 error**; `npm run build` (`vp build` + Wayfinder) -> **2426 modul (0 error)**; `npx tsc --noEmit` -> **0 error**.
+
+- **OOP Service Central (`app/Services/AI/CentralAiQuotaManagementService.php`):**
+    - Mengagregasi data kuota bulanan (`sys_ai_quotas`) lintas seluruh instansi (`sys_tenants`) dan riwayat pemakaian (`sys_ai_usage_logs`) murni di Central DB tanpa menyentuh database tenant.
+    - Menyediakan metrik agregat (`total_tenants`, `ai_enabled_tenants`, `near_or_over_limit_tenants`, `total_tokens_used`, `total_token_limit`, `total_requests`, `success_requests`, `failed_requests`, `quota_exceeded_requests`), rincian per fitur (`fraud_scoring`, `ocr_document`, `command_bar`, `policy_draft`), daftar periode bulan tersedia, filter pencarian instansi & filter log (`period_month`, `log_tenant_id`, `log_feature`, `log_status`), serta `updateTenantQuota()` untuk mengubah `monthly_token_limit`, toggle `is_enabled`, dan mereset/menyesuaikan `tokens_used` pada periode aktif secara transaksional.
+- **FormRequest, Thin Controller & Route Central 1-Level (`app/Http/Requests/Central/UpdateTenantAiQuotaRequest.php`, `app/Http/Controllers/Central/AiQuotaController.php`, `routes/central/tenancy.php`):**
+    - Menambahkan rute `GET /ai-quotas` (`central.ai-quotas.index`, `permission:tenants.view`) dan `PATCH /ai-quotas/{tenant}` (`central.ai-quotas.update`, `permission:tenants.update`) di `routes/central/tenancy.php` beserta regenerasi Wayfinder (`resources/js/routes/central/ai-quotas/index.ts`).
+- **Feature Tests (`tests/Feature/AI/CentralAiQuotaManagementTest.php`):** Menguji isolasi domain (`404` di subdomain tenant), proteksi RBAC Central (`403` non-Superadmin & viewer tanpa `tenants.update`), agregasi metrik/filter periode & log, pembaruan batas token, toggle nonaktif yang langsung menegakkan `AiQuotaExceededException` di `AiGatewayService`, reset pemakaian token, serta validasi FormRequest (`422`).
+
 #### Ditambah — Langkah 14.3: UI Global AI Command Bar (`Cmd+K`) & Integrasi Halaman Kebijakan (Selesai Milestone 14)
 
 **Verifikasi:** `php artisan test --parallel --processes=4` -> **239 passed (2630 assertions)** (`77.51 detik`); `npm run check:fix` (`vp check --fix`) -> **0 warning/error (127 file)**; `npm run build` (`vp build`) -> **2426 modul (0 error)**; `npx tsc --noEmit` -> **0 error**.

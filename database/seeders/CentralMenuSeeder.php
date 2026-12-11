@@ -44,6 +44,14 @@ class CentralMenuSeeder extends Seeder
                 'permission_prefix' => 'tenants',
             ], ['view', 'create', 'update', 'delete'], $roles);
 
+            $this->seedMenuWithActions([
+                'sort_num' => 25,
+                'icon' => 'Activity',
+                'label_name' => 'Kuota AI Tenant',
+                'route_name' => 'central.ai-quotas.index',
+                'url' => '/ai-quotas',
+            ], [], $roles);
+
             $this->seedDivider('Sistem & Akses', 30, $roles);
 
             $rbacParent = $this->seedMenuWithActions([
