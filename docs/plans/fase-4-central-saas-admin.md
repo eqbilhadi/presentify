@@ -7,7 +7,7 @@ Dokumen ini adalah rencana teknis bertahap untuk menyempurnakan fitur **Admin Sa
 ## 1. Ringkasan & Tujuan Fase 4 (Prioritas 1 & 2)
 
 1. **Manajemen Tenant & Provisioning (PRD F4.1):** Mengaktifkan menu `/tenants` yang sudah terdaftar di `CentralMenuSeeder` agar Superadmin SaaS dapat membuat instansi baru dari UI (termasuk database `presentify_tenant_*`, domain, seeder awal, dan akun Admin Tenant pertama), mengubah profil, men-suspend/mengaktifkan instansi (`is_active`), serta mengelola pemetaan user instansi (`sys_tenant_user`).
-2. **Central System Audit Log (PRD F4.2):** Membangun tabel `sys_audit_trails` di Central DB beserta layanan pencatatan *immutable* untuk mengaktifkan izin `system.audit.view` yang sudah ada di `CentralRolesAndPermissionsSeeder`.
+2. **Central System Audit Log (PRD F4.2):** Membangun tabel `sys_audit_trails` di Central DB beserta layanan pencatatan _immutable_ untuk mengaktifkan izin `system.audit.view` yang sudah ada di `CentralRolesAndPermissionsSeeder`.
 3. **Dashboard Eksekutif Central (PRD F4.3):** Mengganti `/dashboard` statis ketika diakses dari domain Central menjadi dasbor agregat real-time (total tenant aktif/suspend, total user global, kuota AI bulan berjalan, status antrean job, dan daftar tenant terbaru).
 4. **Monitoring Queue & Failed Jobs (PRD F4.4):** Menyediakan panel di Central untuk memantau antrean `jobs` dan kegagalan `failed_jobs` beserta aksi **Retry** dan **Hapus/Flush** tanpa akses SSH.
 5. **Support Impersonation Ter-Audit (PRD F4.5):** Memungkinkan Superadmin SaaS masuk sementara ke subdomain instansi sebagai Admin Tenant melalui mekanisme `auth_sso_tokens` (one-time token) dengan banner sesi dukungan yang jelas dan tercatat di `sys_audit_trails`.
@@ -18,12 +18,12 @@ Dokumen ini adalah rencana teknis bertahap untuk menyempurnakan fitur **Admin Sa
 
 - **Isolasi Central DB (`CentralConnection`):** Seluruh model baru di Central (misal `CentralAuditTrail` pada `sys_audit_trails`) wajib menggunakan trait `CentralConnection` dan tidak boleh menyentuh tabel operasional tenant secara langsung kecuali lewat provisioning resmi `stancl/tenancy`.
 - **3-Layer Routing Flat 1-Level:**
-  - Endpoint Central ditempatkan di `routes/central/tenancy.php` (atau file baru maksimal 1 level di bawah `routes/central/`, misal `routes/central/operations.php`) tanpa `Route::domain()`, sehingga otomatis terisolasi oleh `PreventAccessFromTenantDomains`.
-  - Penyesuaian `/dashboard` Universal tetap berada di `routes/universal/dashboard.php` melalui Controller tipis yang membedakan konteks `tenancy()->initialized` (Tenant vs Central).
+    - Endpoint Central ditempatkan di `routes/central/tenancy.php` (atau file baru maksimal 1 level di bawah `routes/central/`, misal `routes/central/operations.php`) tanpa `Route::domain()`, sehingga otomatis terisolasi oleh `PreventAccessFromTenantDomains`.
+    - Penyesuaian `/dashboard` Universal tetap berada di `routes/universal/dashboard.php` melalui Controller tipis yang membedakan konteks `tenancy()->initialized` (Tenant vs Central).
 - **Proteksi Route Eksplisit:**
-  - Manajemen Tenant: `permission:tenants.view`, `permission:tenants.create`, `permission:tenants.update`, `permission:tenants.delete`.
-  - Central Audit Log & Queue Monitor: `permission:system.audit.view`.
-  - Support Impersonation: `permission:tenants.manage` (atau `permission:tenants.update`).
+    - Manajemen Tenant: `permission:tenants.view`, `permission:tenants.create`, `permission:tenants.update`, `permission:tenants.delete`.
+    - Central Audit Log & Queue Monitor: `permission:system.audit.view`.
+    - Support Impersonation: `permission:tenants.manage` (atau `permission:tenants.update`).
 - **Thin Controller, OOP Service Layer & FormRequest:** Seluruh logika bisnis, provisioning database, retry job, dan audit berada di `app/Services/Central/` (dan `app/Services/Audit/`).
 - **Standar Frontend & Anti-Slop UI:** React 19 + TypeScript ketat (tanpa `any`), shadcn/ui, Wayfinder (tanpa URL hardcode), `tabular-nums`, empty/loading/error state lengkap, dan aksesibilitas keyboard.
 - **1 Langkah per Giliran & Verifikasi Wajib:** Kerjakan tepat 1 langkah per turn; jalankan `php artisan test --parallel --processes=4`, `./vendor/bin/phpstan analyse`, `./vendor/bin/pint --test`, `npm run check:fix`, `npm run build`, dan `npx tsc --noEmit` hingga lulus 100% sebelum mencentang `[x]` dan memperbarui `docs/CHANGELOG.md`.
@@ -36,12 +36,12 @@ Dokumen ini adalah rencana teknis bertahap untuk menyempurnakan fitur **Admin Sa
 
 Fokus: Mengaktifkan penuh pengelolaan siklus hidup instansi dari UI Central sesuai menu `Manajemen Tenant` yang sudah ada di `CentralMenuSeeder`.
 
-- [ ] **Langkah 16.1: Backend Manajemen Tenant, Provisioning & Pemetaan User (`sys_tenants`, `sys_domains`, `sys_tenant_user`)**
+- [x] **Langkah 16.1: Backend Manajemen Tenant, Provisioning & Pemetaan User (`sys_tenants`, `sys_domains`, `sys_tenant_user`)**
     - OOP Service `App\Services\Central\CentralTenantManagementService`: daftar/filter tenant beserta jumlah domain & user (`sys_tenant_user`), pembuatan tenant baru (membuat `Tenant` + `Domain`, memicu migrasi & seeder tenant `stancl/tenancy`, serta membuat/menghubungkan akun Admin Tenant pertama ber-role `admin_tenant`), pembaruan profil/status (`is_active` suspend/aktif), pengelolaan anggota `sys_tenant_user`, serta penghapusan tenant aman (termasuk proteksi konfirmasi).
     - FormRequest (`StoreTenantRequest`, `UpdateTenantRequest`, `AttachTenantUserRequest`), Thin Controller `App\Http\Controllers\Central\TenantController`, dan rute 1-level di `routes/central/tenancy.php` (`GET /tenants`, `POST /tenants`, `PUT /tenants/{tenant}`, `PATCH /tenants/{tenant}/toggle-status`, `POST /tenants/{tenant}/users`, `DELETE /tenants/{tenant}/users/{user}`, `DELETE /tenants/{tenant}` berproteksi `permission:tenants.*`).
     - Feature test isolasi domain (`404` di subdomain tenant), proteksi RBAC (`403`), provisioning tenant baru beserta database & Admin Tenant pertamanya, toggle suspend/aktif, serta attach/detach user.
 
-- [ ] **Langkah 16.2: UI Halaman Manajemen Tenant (`/tenants`)**
+- [x] **Langkah 16.2: UI Halaman Manajemen Tenant (`/tenants`)**
     - Perbarui `CentralMenuSeeder` jika perlu agar `route_name` menu `Manajemen Tenant` mengarah ke `central.tenants.index`.
     - Frontend React (`resources/js/pages/central/tenants/index.tsx` + komponen dialog terkait, shadcn/ui + Wayfinder):
         - Pencarian & filter status (Aktif / Suspend), tabel desktop & kartu mobile (`tabular-nums`: nama, slug/subdomain, jumlah user, status aktif, tanggal dibuat).
@@ -52,11 +52,11 @@ Fokus: Mengaktifkan penuh pengelolaan siklus hidup instansi dari UI Central sesu
 
 ### Milestone 17: Central System Audit Log (`sys_audit_trails` — PRD F4.2)
 
-Fokus: Menyediakan jejak audit *immutable* tingkat platform untuk seluruh aksi sensitif Admin SaaS dengan mengaktifkan izin `system.audit.view`.
+Fokus: Menyediakan jejak audit _immutable_ tingkat platform untuk seluruh aksi sensitif Admin SaaS dengan mengaktifkan izin `system.audit.view`.
 
 - [ ] **Langkah 17.1: Migrasi `sys_audit_trails`, Model & Service Audit Central**
     - Migrasi Central DB (`database/migrations/`): tabel `sys_audit_trails` (`id`, `actor_user_id`, `actor_name`, `actor_email`, `tenant_id` nullable, `action`, `auditable_type`, `auditable_id`, `auditable_label`, `summary`, `before_json`, `after_json`, `metadata_json`, `ip_address`, `user_agent`, `created_at` tanpa `updated_at`) & Model `App\Models\CentralAuditTrail` (`use CentralConnection;`).
-    - OOP Service `App\Services\Central\CentralAuditTrailService`: metode `record()` *immutable* serta `listLogs()` dengan filter `action`, `tenant_id`, `actor_user_id`, rentang tanggal, dan pencarian.
+    - OOP Service `App\Services\Central\CentralAuditTrailService`: metode `record()` _immutable_ serta `listLogs()` dengan filter `action`, `tenant_id`, `actor_user_id`, rentang tanggal, dan pencarian.
     - Integrasikan pencatatan audit ke aksi Admin SaaS: `TenantController` (buat/ubah/suspend/hapus/kelola user tenant), `AiQuotaController` (ubah kuota/toggle AI), serta `Central\Rbac\UserController` & `RoleController` (perubahan akses Central).
     - Unit & feature test imutabilitas log, pencatatan `before_json`/`after_json` pada perubahan tenant & kuota AI, serta filter query.
 

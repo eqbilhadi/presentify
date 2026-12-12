@@ -40,6 +40,7 @@ class CentralMenuSeeder extends Seeder
                 'sort_num' => 20,
                 'icon' => 'Building2',
                 'label_name' => 'Manajemen Tenant',
+                'route_name' => 'central.tenants.index',
                 'url' => '/tenants',
                 'permission_prefix' => 'tenants',
             ], ['view', 'create', 'update', 'delete'], $roles);

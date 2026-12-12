@@ -4,6 +4,36 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ---
 
+## [Unreleased] — Fase 4: Penyempurnaan Admin SaaS Central
+
+### 2026-12-11
+
+#### Ditambah — Langkah 16.2: UI Halaman Manajemen Tenant (`/tenants` — Selesai Milestone 16)
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **247 passed (2794 assertions)** (`78.56 detik`); `./vendor/bin/pint --test` & `./vendor/bin/phpstan analyse` (berkas Langkah 16.2) -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (130 file)**; `npm run build` (`vp build`) -> **2432 modul (0 error)**; `npx tsc --noEmit` -> **0 error**.
+
+- **Menu Central (`database/seeders/CentralMenuSeeder.php`):** Menambahkan `route_name: central.tenants.index` pada menu `Manajemen Tenant` (`/tenants`).
+- **Tipe & Halaman Manajemen Tenant (`resources/js/types/tenant.ts`, `resources/js/pages/central/tenants/index.tsx`, `resources/js/components/central/tenant-dialogs.tsx`):**
+    - Menyediakan 4 metrik ringkasan `tabular-nums` (total instansi, aktif, disuspend, total pemetaan pengguna aktif), pencarian + filter status (`Semua` / `Aktif` / `Disuspend`), tabel desktop & kartu mobile (`tabular-nums`, tautan subdomain aktif, jumlah pengguna, status, tanggal terdaftar), serta empty/loading/error state lengkap.
+    - **Dialog Tambah Instansi Baru** (`CreateTenantDialog`): auto-slug dari nama instansi dengan pratinjau subdomain live (`{slug}.{base_domain}`), 3 mode penugasan Admin Tenant pertama (`Buat Akun Baru`, `Pilih Akun Ada`, `Lewati Dulu`), validasi inline, dan state loading provisioning.
+    - **Dialog Kelola Instansi** (`ManageTenantDialog`): 2 tab (**Profil & Status** untuk edit profil + toggle **Suspend / Aktifkan Kembali**; **Pengguna & Admin** untuk memantau `sys_tenant_user`, menghubungkan pengguna global dengan peran awal `admin_tenant`/`verifier`/`member`, dan mencabut akses secara real-time).
+    - **Dialog Hapus Permanen** (`DeleteTenantDialog`): konfirmasi ketik ulang `slug` instansi (`confirmation_slug`) sebelum menghapus database & berkas tenant.
+- **Feature Tests (`tests/Feature/Central/CentralTenantManagementTest.php`):** Menambahkan verifikasi render Inertia `central/tenants/index` dan `route_name` menu `Manajemen Tenant` di `CentralMenuSeeder`.
+
+#### Ditambah — Langkah 16.1: Backend Manajemen Tenant, Provisioning & Pemetaan User (`sys_tenants`, `sys_domains`, `sys_tenant_user`)
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **246 passed (2776 assertions)** (`92.95 detik`); `./vendor/bin/pint --test` & `./vendor/bin/phpstan analyse` (berkas Langkah 16.1) -> **0 error**; `npm run build` (`vp build` + Wayfinder) -> **2428 modul (0 error)**; `npx tsc --noEmit` -> **0 error**.
+
+- **OOP Service Provisioning & Pengelolaan Tenant (`app/Services/Central/CentralTenantManagementService.php`):**
+    - Menyediakan `getWorkspaceData()` untuk agregasi ringkasan (`total_tenants`, `active_tenants`, `suspended_tenants`, `total_mapped_users`), filter pencarian/status (`active`/`suspended`), daftar domain, pemetaan `sys_tenant_user`, serta daftar pengguna global tersedia tanpa menyentuh database tenant.
+    - Menyediakan `createTenant()` yang memicu provisioning database terisolasi (`stancl/tenancy` `ProvisionTenantDatabase`) dan `sys_domains` di luar transaksi MySQL, sekaligus mendukung penugasan Admin Tenant pertama (`admin_mode`: `create` akun global baru, `existing` akun global eksisting, atau `none`) ber-role `admin_tenant`.
+    - Menyediakan `updateTenant()` (slug tetap _immutable_ pasca-provisioning), `toggleStatus()` (suspend/aktifkan), `attachUser()` / `detachUser()` (sinkronisasi `sys_tenant_user`, peran Spatie di Tenant DB, dan invalidasi cache `MenuService`), serta `deleteTenant()` dengan guard konfirmasi `confirmation_slug` dan pembersihan storage + database tenant.
+- **FormRequests, Thin Controller & Route Central 1-Level (`StoreTenantRequest.php`, `UpdateTenantRequest.php`, `AttachTenantUserRequest.php`, `DeleteTenantRequest.php`, `TenantController.php`, `routes/central/tenancy.php`):**
+    - Menambahkan endpoint 1-level `/tenants` (`central.tenants.index`, `store`, `update`, `toggle-status`, `users.attach`, `users.detach`, `destroy`) berproteksi `permission:tenants.view|create|update|delete` lengkap dengan validasi slug cadangan (`www`, `admin`, `app`, dll.) dan regenerasi Wayfinder (`resources/js/routes/central/tenants/`).
+- **Feature Tests (`tests/Feature/Central/CentralTenantManagementTest.php`):** Menguji isolasi domain (`404` di subdomain tenant), proteksi RBAC granular (`403`), provisioning tenant baru dengan database terisolasi & Admin Tenant (`create` dan `existing`), filter/pencarian, pembaruan profil, suspend/aktifkan, attach/detach user beserta sinkronisasi peran di Tenant DB, serta penghapusan aman dengan `confirmation_slug`.
+
+---
+
 ## [Unreleased] — Fase 3: Integrasi AI Asinkron & Command Bar
 
 ### 2026-12-11

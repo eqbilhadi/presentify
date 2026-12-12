@@ -158,3 +158,52 @@ export type TenantTerminologyEditorData = {
     presets: TerminologyPreset[];
     is_customized: boolean;
 };
+
+export type CentralTenantSummary = {
+    total_tenants: number;
+    active_tenants: number;
+    suspended_tenants: number;
+    total_mapped_users: number;
+};
+
+export type CentralTenantDomainItem = {
+    id: number;
+    domain: string;
+};
+
+export type CentralTenantMappedUser = {
+    user_id: number;
+    name: string;
+    email: string;
+    is_active: boolean;
+    last_accessed_at: string | null;
+};
+
+export type CentralTenantItem = {
+    id: string;
+    name: string;
+    slug: string;
+    is_active: boolean;
+    contact_email: string | null;
+    phone: string | null;
+    address: string | null;
+    website: string | null;
+    tagline: string | null;
+    primary_domain: string;
+    domains: CentralTenantDomainItem[];
+    users_count: number;
+    active_users_count: number;
+    users: CentralTenantMappedUser[];
+    created_at: string | null;
+};
+
+export type CentralGlobalUserOption = {
+    id: number;
+    name: string;
+    email: string;
+};
+
+export type CentralTenantFilters = {
+    search: string;
+    status: 'all' | 'active' | 'suspended';
+};
