@@ -6,6 +6,31 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ## [Unreleased] — Fase 4: Penyempurnaan Admin SaaS Central
 
+### 2026-12-12
+
+#### Ditambah — Langkah 17.2: UI & Endpoint Central System Audit Log (`/system-audit` — Selesai Milestone 17)
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **251 passed (2867 assertions)** (`75.48 detik`); `./vendor/bin/pint --test` & `./vendor/bin/phpstan analyse` (berkas Langkah 17.2) -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (131 file)**; `npm run build` (`vp build`) -> **2434 modul (0 error)**; `npx tsc --noEmit` -> **0 error**.
+
+- **Thin Controller, Route 1-Level & Menu Central (`app/Http/Controllers/Central/SystemAuditController.php`, `routes/central/operations.php`, `database/seeders/CentralMenuSeeder.php`):**
+    - Menambahkan endpoint `GET /system-audit` (`central.system-audit.index`) berproteksi `permission:system.audit.view` beserta regenerasi Wayfinder (`resources/js/routes/central/system-audit/index.ts`).
+    - Menambahkan menu **Audit Sistem** (`/system-audit`, ikon `FileText`, `sort_num: 50`) di `CentralMenuSeeder` secara idempoten.
+- **Tipe & Halaman Audit Sistem Central (`resources/js/types/audit.ts`, `resources/js/pages/central/system-audit/index.tsx`):**
+    - Menampilkan 4 metrik ringkasan `tabular-nums`, filter komprehensif (pencarian, jenis aksi, instansi, aktor, rentang tanggal), tabel desktop & kartu mobile `tabular-nums`, serta dialog **Rincian Audit** (metadata IP/User Agent/entitas, panel `before_json` vs `after_json` + `metadata_json`, tombol **Salin JSON**), lengkap dengan empty/loading/error state.
+- **Feature Tests (`tests/Feature/Central/CentralAuditTrailIntegrationTest.php`):** Menguji isolasi domain (`404` di subdomain tenant), proteksi `permission:system.audit.view` (`403` untuk non-berwenang, `200` untuk Superadmin & peran auditor khusus), render Inertia `central/system-audit/index`, serta idempotensi menu `Audit Sistem`.
+
+#### Ditambah — Langkah 17.1: Migrasi `sys_audit_trails`, Model & Service Audit Central (PRD F4.2)
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **250 passed (2843 assertions)** (`115.74 detik`); `./vendor/bin/pint --test` & `./vendor/bin/phpstan analyse` (berkas Langkah 17.1) -> **0 error**; `npm run build` (`vp build`) -> **2432 modul (0 error)**; `npx tsc --noEmit` -> **0 error**.
+
+- **Migrasi & Model Immutable Central (`database/migrations/2026_12_12_000001_create_sys_audit_trails_table.php`, `app/Models/CentralAuditTrail.php`):**
+    - Menambahkan tabel Central DB `sys_audit_trails` (`actor_user_id`, `actor_name`, `actor_email`, `tenant_id`, `action`, `auditable_type`, `auditable_id`, `auditable_label`, `summary`, `before_json`, `after_json`, `metadata_json`, `ip_address`, `user_agent`, `created_at` tanpa `updated_at`) dan model `CentralAuditTrail` (`CentralConnection`) yang melempar `LogicException` pada setiap upaya `update`/`delete`.
+- **OOP Service Audit Central (`app/Services/Central/CentralAuditTrailService.php`):**
+    - Menyediakan `record()` dengan penyensoran otomatis field sensitif (`password`, `api_key`, `token_hash`, `two_factor_secret`, dll. -> `[REDACTED]`) serta `listLogs()` dengan filter `action`, `tenant_id`, `actor_user_id`, `date_from`, `date_to`, dan `search` lintas SQLite/MySQL beserta ringkasan metrik dan opsi filter.
+- **Integrasi Pencatatan Otomatis pada Service Admin SaaS (`CentralTenantManagementService.php`, `CentralAiQuotaManagementService.php`, `CentralUserManagementService.php`, `RoleManagementService.php`):**
+    - Mencatat `before_json`/`after_json` untuk provisioning/ubah/suspend/attach/detach/hapus tenant, pembaruan/reset kuota AI tenant, CRUD pengguna Central, dan CRUD peran Central (hanya saat `! tenancy()->initialized` agar peran tenant tidak masuk ke log Central).
+- **Unit & Feature Tests (`tests/Unit/Central/CentralAuditTrailImmutabilityTest.php`, `tests/Feature/Central/CentralAuditTrailIntegrationTest.php`):** Menguji imutabilitas (`LogicException` pada update/delete), redaksi field sensitif, pencatatan otomatis lintas aksi tenant/kuota AI/RBAC Central, ketahanan log pasca-penghapusan tenant, dan seluruh filter `listLogs()`.
+
 ### 2026-12-11
 
 #### Ditambah — Langkah 16.2: UI Halaman Manajemen Tenant (`/tenants` — Selesai Milestone 16)

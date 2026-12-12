@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Central;
 
+use App\Models\CentralAuditTrail;
 use App\Models\Domain;
 use App\Models\Role;
 use App\Models\Tenant;
@@ -43,6 +44,7 @@ class CentralTenantManagementService
 
     public function __construct(
         private readonly MenuService $menuService,
+        private readonly CentralAuditTrailService $auditTrailService,
     ) {}
 
     /**
@@ -270,10 +272,27 @@ class CentralTenantManagementService
         $tenant->domains()->create(['domain' => $slug]);
 
         if ($initialAdmin instanceof User) {
-            $this->attachUser($tenant, $initialAdmin, 'admin_tenant', true);
+            $this->attachUser($tenant, $initialAdmin, 'admin_tenant', true, recordAudit: false);
         }
 
-        return $tenant->refresh();
+        $refreshed = $tenant->refresh();
+
+        $this->auditTrailService->record(
+            action: CentralAuditTrail::ACTION_TENANT_CREATED,
+            auditableType: Tenant::class,
+            auditableId: (string) $refreshed->getTenantKey(),
+            auditableLabel: "{$refreshed->name} ({$refreshed->slug})",
+            summary: "Provisioning instansi baru \"{$refreshed->name}\" ({$refreshed->slug}).",
+            after: $this->tenantSnapshot($refreshed),
+            metadata: [
+                'admin_mode' => $adminMode,
+                'initial_admin_user_id' => $initialAdmin?->id,
+                'initial_admin_email' => $initialAdmin?->email,
+            ],
+            tenantId: (string) $refreshed->getTenantKey(),
+        );
+
+        return $refreshed;
     }
 
     /**
@@ -291,6 +310,8 @@ class CentralTenantManagementService
      */
     public function updateTenant(Tenant $tenant, array $data): Tenant
     {
+        $before = $this->tenantSnapshot($tenant);
+
         $tenant->name = trim($data['name']);
         $tenant->contact_email = $this->nullableTrim($data['contact_email'] ?? null);
         $tenant->phone = $this->nullableTrim($data['phone'] ?? null);
@@ -303,16 +324,43 @@ class CentralTenantManagementService
         }
 
         $tenant->save();
+        $refreshed = $tenant->refresh();
 
-        return $tenant->refresh();
+        $this->auditTrailService->record(
+            action: CentralAuditTrail::ACTION_TENANT_UPDATED,
+            auditableType: Tenant::class,
+            auditableId: (string) $refreshed->getTenantKey(),
+            auditableLabel: "{$refreshed->name} ({$refreshed->slug})",
+            summary: "Memperbarui profil instansi \"{$refreshed->name}\" ({$refreshed->slug}).",
+            before: $before,
+            after: $this->tenantSnapshot($refreshed),
+            tenantId: (string) $refreshed->getTenantKey(),
+        );
+
+        return $refreshed;
     }
 
     public function toggleStatus(Tenant $tenant): Tenant
     {
+        $beforeActive = $tenant->is_active;
         $tenant->is_active = ! $tenant->is_active;
         $tenant->save();
+        $refreshed = $tenant->refresh();
 
-        return $tenant->refresh();
+        $statusLabel = $refreshed->is_active ? 'diaktifkan kembali' : 'disuspend';
+
+        $this->auditTrailService->record(
+            action: CentralAuditTrail::ACTION_TENANT_STATUS_TOGGLED,
+            auditableType: Tenant::class,
+            auditableId: (string) $refreshed->getTenantKey(),
+            auditableLabel: "{$refreshed->name} ({$refreshed->slug})",
+            summary: "Instansi \"{$refreshed->name}\" ({$refreshed->slug}) {$statusLabel}.",
+            before: ['is_active' => $beforeActive],
+            after: ['is_active' => $refreshed->is_active],
+            tenantId: (string) $refreshed->getTenantKey(),
+        );
+
+        return $refreshed;
     }
 
     /**
@@ -323,6 +371,7 @@ class CentralTenantManagementService
         User $user,
         string $tenantRoleName = 'member',
         bool $isActive = true,
+        bool $recordAudit = true,
     ): TenantUser {
         $mapping = TenantUser::query()->updateOrCreate(
             [
@@ -352,6 +401,23 @@ class CentralTenantManagementService
             $this->menuService->invalidateForUser($user);
         });
 
+        if ($recordAudit) {
+            $this->auditTrailService->record(
+                action: CentralAuditTrail::ACTION_TENANT_USER_ATTACHED,
+                auditableType: TenantUser::class,
+                auditableId: (string) $mapping->id,
+                auditableLabel: "{$user->name} -> {$tenant->name}",
+                summary: "Menghubungkan pengguna \"{$user->name}\" ({$user->email}) ke instansi \"{$tenant->name}\" sebagai {$roleName}.",
+                after: [
+                    'user_id' => $user->id,
+                    'user_email' => $user->email,
+                    'role' => $roleName,
+                    'is_active' => $isActive,
+                ],
+                tenantId: (string) $tenant->getTenantKey(),
+            );
+        }
+
         return $mapping->refresh();
     }
 
@@ -370,6 +436,19 @@ class CentralTenantManagementService
             app(PermissionRegistrar::class)->forgetCachedPermissions();
             $this->menuService->invalidateForUser($user);
         });
+
+        $this->auditTrailService->record(
+            action: CentralAuditTrail::ACTION_TENANT_USER_DETACHED,
+            auditableType: TenantUser::class,
+            auditableId: (string) $user->id,
+            auditableLabel: "{$user->name} <- {$tenant->name}",
+            summary: "Mencabut akses pengguna \"{$user->name}\" ({$user->email}) dari instansi \"{$tenant->name}\".",
+            before: [
+                'user_id' => $user->id,
+                'user_email' => $user->email,
+            ],
+            tenantId: (string) $tenant->getTenantKey(),
+        );
     }
 
     /**
@@ -384,12 +463,43 @@ class CentralTenantManagementService
         }
 
         $tenantKey = (string) $tenant->getTenantKey();
+        $before = $this->tenantSnapshot($tenant);
+        $tenantName = $tenant->name;
+        $tenantSlug = $tenant->slug;
 
         TenantUser::query()->where('tenant_id', $tenantKey)->delete();
         File::deleteDirectory(storage_path('tenant'.$tenantKey));
 
         // Fires TenantDeleted -> Jobs\DeleteDatabase outside any DB transaction.
         $tenant->delete();
+
+        $this->auditTrailService->record(
+            action: CentralAuditTrail::ACTION_TENANT_DELETED,
+            auditableType: Tenant::class,
+            auditableId: $tenantKey,
+            auditableLabel: "{$tenantName} ({$tenantSlug})",
+            summary: "Menghapus permanen instansi \"{$tenantName}\" ({$tenantSlug}) beserta databasenya.",
+            before: $before,
+            tenantId: $tenantKey,
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function tenantSnapshot(Tenant $tenant): array
+    {
+        return [
+            'id' => (string) $tenant->getTenantKey(),
+            'name' => $tenant->name,
+            'slug' => $tenant->slug,
+            'is_active' => $tenant->is_active,
+            'contact_email' => $tenant->contact_email,
+            'phone' => is_string($tenant->phone) ? $tenant->phone : null,
+            'address' => is_string($tenant->address) ? $tenant->address : null,
+            'website' => is_string($tenant->website) ? $tenant->website : null,
+            'tagline' => is_string($tenant->tagline) ? $tenant->tagline : null,
+        ];
     }
 
     /**

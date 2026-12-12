@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services\Rbac;
 
+use App\Models\CentralAuditTrail;
 use App\Models\Menu;
 use App\Models\MenuAction;
 use App\Models\Permission;
 use App\Models\Role;
+use App\Services\Central\CentralAuditTrailService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Spatie\Permission\PermissionRegistrar;
@@ -17,6 +19,7 @@ class RoleManagementService
     public function __construct(
         private readonly MenuService $menuService,
         private readonly PermissionRegistrar $permissionRegistrar,
+        private readonly CentralAuditTrailService $centralAuditTrailService,
     ) {}
 
     /**
@@ -177,8 +180,20 @@ class RoleManagementService
 
         $this->permissionRegistrar->forgetCachedPermissions();
         $this->menuService->invalidateForRole($role);
+        $refreshed = $role->refresh();
 
-        return $role->refresh();
+        if (! tenancy()->initialized) {
+            $this->centralAuditTrailService->record(
+                action: CentralAuditTrail::ACTION_CENTRAL_ROLE_CREATED,
+                auditableType: Role::class,
+                auditableId: $refreshed->id,
+                auditableLabel: $refreshed->name,
+                summary: "Membuat peran Central \"{$refreshed->name}\".",
+                after: $this->roleSnapshot($refreshed),
+            );
+        }
+
+        return $refreshed;
     }
 
     /**
@@ -199,6 +214,9 @@ class RoleManagementService
             ]);
         }
 
+        $isCentral = ! tenancy()->initialized;
+        $before = $isCentral ? $this->roleSnapshot($role) : null;
+
         DB::transaction(function () use ($role, $newName, $data): void {
             $role->update(['name' => $newName]);
             $this->syncRoleRelations($role, $data);
@@ -206,8 +224,21 @@ class RoleManagementService
 
         $this->permissionRegistrar->forgetCachedPermissions();
         $this->menuService->invalidateForRole($role);
+        $refreshed = $role->refresh();
 
-        return $role->refresh();
+        if ($isCentral) {
+            $this->centralAuditTrailService->record(
+                action: CentralAuditTrail::ACTION_CENTRAL_ROLE_UPDATED,
+                auditableType: Role::class,
+                auditableId: $refreshed->id,
+                auditableLabel: $refreshed->name,
+                summary: "Memperbarui peran Central \"{$refreshed->name}\".",
+                before: $before,
+                after: $this->roleSnapshot($refreshed),
+            );
+        }
+
+        return $refreshed;
     }
 
     public function delete(Role $role): void
@@ -218,6 +249,11 @@ class RoleManagementService
             ]);
         }
 
+        $isCentral = ! tenancy()->initialized;
+        $before = $isCentral ? $this->roleSnapshot($role) : null;
+        $roleId = $role->id;
+        $roleName = $role->name;
+
         $this->menuService->invalidateForRole($role);
 
         DB::transaction(function () use ($role): void {
@@ -227,6 +263,29 @@ class RoleManagementService
         });
 
         $this->permissionRegistrar->forgetCachedPermissions();
+
+        if ($isCentral) {
+            $this->centralAuditTrailService->record(
+                action: CentralAuditTrail::ACTION_CENTRAL_ROLE_DELETED,
+                auditableType: Role::class,
+                auditableId: $roleId,
+                auditableLabel: $roleName,
+                summary: "Menghapus peran Central \"{$roleName}\".",
+                before: $before,
+            );
+        }
+    }
+
+    /**
+     * @return array{name: string, menus_count: int, permissions: array<int, string>}
+     */
+    private function roleSnapshot(Role $role): array
+    {
+        return [
+            'name' => $role->name,
+            'menus_count' => $role->menus()->count(),
+            'permissions' => $role->permissions()->orderBy('name')->pluck('name')->map(static fn (mixed $p): string => (string) $p)->values()->all(),
+        ];
     }
 
     /**

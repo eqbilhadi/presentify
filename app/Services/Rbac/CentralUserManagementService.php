@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\Rbac;
 
+use App\Models\CentralAuditTrail;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\Central\CentralAuditTrailService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Spatie\Permission\PermissionRegistrar;
@@ -15,6 +17,7 @@ class CentralUserManagementService
     public function __construct(
         private readonly MenuService $menuService,
         private readonly PermissionRegistrar $permissionRegistrar,
+        private readonly CentralAuditTrailService $auditTrailService,
     ) {}
 
     /**
@@ -124,8 +127,24 @@ class CentralUserManagementService
 
         $this->permissionRegistrar->forgetCachedPermissions();
         $this->menuService->invalidateForUser($user);
+        $refreshed = $user->refresh();
 
-        return $user->refresh();
+        $roleNames = $refreshed->roles()->pluck('name')->map(static fn (mixed $r): string => (string) $r)->values()->all();
+
+        $this->auditTrailService->record(
+            action: CentralAuditTrail::ACTION_CENTRAL_USER_CREATED,
+            auditableType: User::class,
+            auditableId: (string) $refreshed->id,
+            auditableLabel: "{$refreshed->name} ({$refreshed->email})",
+            summary: "Menambahkan pengguna Central \"{$refreshed->name}\" ({$refreshed->email}).",
+            after: [
+                'name' => $refreshed->name,
+                'email' => $refreshed->email,
+                'roles' => $roleNames,
+            ],
+        );
+
+        return $refreshed;
     }
 
     /**
@@ -139,6 +158,13 @@ class CentralUserManagementService
     public function update(User $user, array $data): User
     {
         $centralConnection = (string) config('tenancy.database.central_connection', config('database.default'));
+        $beforeRoles = $user->roles()->pluck('name')->map(static fn (mixed $r): string => (string) $r)->values()->all();
+        $before = [
+            'name' => $user->name,
+            'email' => $user->email,
+            'roles' => $beforeRoles,
+        ];
+        $passwordChanged = ! empty($data['password']);
 
         DB::connection($centralConnection)->transaction(function () use ($user, $data): void {
             $attributes = [
@@ -162,8 +188,27 @@ class CentralUserManagementService
 
         $this->permissionRegistrar->forgetCachedPermissions();
         $this->menuService->invalidateForUser($user);
+        $refreshed = $user->refresh();
+        $afterRoles = $refreshed->roles()->pluck('name')->map(static fn (mixed $r): string => (string) $r)->values()->all();
 
-        return $user->refresh();
+        $this->auditTrailService->record(
+            action: CentralAuditTrail::ACTION_CENTRAL_USER_UPDATED,
+            auditableType: User::class,
+            auditableId: (string) $refreshed->id,
+            auditableLabel: "{$refreshed->name} ({$refreshed->email})",
+            summary: "Memperbarui pengguna Central \"{$refreshed->name}\" ({$refreshed->email}).",
+            before: $before,
+            after: [
+                'name' => $refreshed->name,
+                'email' => $refreshed->email,
+                'roles' => $afterRoles,
+            ],
+            metadata: [
+                'password_changed' => $passwordChanged,
+            ],
+        );
+
+        return $refreshed;
     }
 
     public function delete(User $user, User $actor): void
@@ -175,6 +220,10 @@ class CentralUserManagementService
         }
 
         $centralConnection = (string) config('tenancy.database.central_connection', config('database.default'));
+        $beforeRoles = $user->roles()->pluck('name')->map(static fn (mixed $r): string => (string) $r)->values()->all();
+        $userId = (string) $user->id;
+        $userName = $user->name;
+        $userEmail = $user->email;
 
         $this->menuService->invalidateForUser($user);
 
@@ -185,6 +234,20 @@ class CentralUserManagementService
         });
 
         $this->permissionRegistrar->forgetCachedPermissions();
+
+        $this->auditTrailService->record(
+            action: CentralAuditTrail::ACTION_CENTRAL_USER_DELETED,
+            auditableType: User::class,
+            auditableId: $userId,
+            auditableLabel: "{$userName} ({$userEmail})",
+            summary: "Menghapus pengguna Central \"{$userName}\" ({$userEmail}).",
+            before: [
+                'name' => $userName,
+                'email' => $userEmail,
+                'roles' => $beforeRoles,
+            ],
+            actorUser: $actor,
+        );
     }
 
     /**

@@ -6,8 +6,10 @@ namespace App\Services\AI;
 
 use App\Models\AiQuota;
 use App\Models\AiUsageLog;
+use App\Models\CentralAuditTrail;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\Central\CentralAuditTrailService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -28,6 +30,10 @@ class CentralAiQuotaManagementService
         AiUsageLog::STATUS_FAILED,
         AiUsageLog::STATUS_QUOTA_EXCEEDED,
     ];
+
+    public function __construct(
+        private readonly CentralAuditTrailService $auditTrailService,
+    ) {}
 
     public function normalizePeriodMonth(?string $periodMonth = null): string
     {
@@ -409,8 +415,21 @@ class CentralAiQuotaManagementService
             ? max(0, $data['tokens_used'])
             : null;
 
-        return DB::transaction(function () use (
-            $tenant,
+        $tenantKey = (string) $tenant->getTenantKey();
+        $existingQuota = AiQuota::query()
+            ->where('tenant_id', $tenantKey)
+            ->where('period_month', $periodMonth)
+            ->first();
+
+        $before = $existingQuota instanceof AiQuota ? [
+            'period_month' => $existingQuota->period_month,
+            'monthly_token_limit' => $existingQuota->monthly_token_limit,
+            'tokens_used' => $existingQuota->tokens_used,
+            'is_enabled' => $existingQuota->is_enabled,
+        ] : null;
+
+        $updatedQuota = DB::transaction(function () use (
+            $tenantKey,
             $periodMonth,
             $monthlyLimit,
             $isEnabled,
@@ -419,7 +438,7 @@ class CentralAiQuotaManagementService
         ): AiQuota {
             $quota = AiQuota::query()->firstOrCreate(
                 [
-                    'tenant_id' => (string) $tenant->getTenantKey(),
+                    'tenant_id' => $tenantKey,
                     'period_month' => $periodMonth,
                 ],
                 [
@@ -444,6 +463,34 @@ class CentralAiQuotaManagementService
 
             return $quota->refresh();
         });
+
+        $this->auditTrailService->record(
+            action: CentralAuditTrail::ACTION_AI_QUOTA_UPDATED,
+            auditableType: AiQuota::class,
+            auditableId: (string) $updatedQuota->id,
+            auditableLabel: "{$tenant->name} ({$periodMonth})",
+            summary: sprintf(
+                'Memperbarui kuota AI "%s" periode %s (batas %d token, status %s%s).',
+                $tenant->name,
+                $periodMonth,
+                $updatedQuota->monthly_token_limit,
+                $updatedQuota->is_enabled ? 'aktif' : 'nonaktif',
+                $resetUsage ? ', pemakaian direset' : '',
+            ),
+            before: $before,
+            after: [
+                'period_month' => $updatedQuota->period_month,
+                'monthly_token_limit' => $updatedQuota->monthly_token_limit,
+                'tokens_used' => $updatedQuota->tokens_used,
+                'is_enabled' => $updatedQuota->is_enabled,
+            ],
+            metadata: [
+                'reset_usage' => $resetUsage,
+            ],
+            tenantId: $tenantKey,
+        );
+
+        return $updatedQuota;
     }
 
     /**

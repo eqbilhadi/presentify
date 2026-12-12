@@ -100,6 +100,14 @@ class CentralMenuSeeder extends Seeder
                 'url' => '/rbac/central-users',
                 'permission_prefix' => 'users',
             ], ['view', 'create', 'update', 'delete'], $roles);
+
+            $this->seedMenuWithActions([
+                'sort_num' => 50,
+                'icon' => 'FileText',
+                'label_name' => 'Audit Sistem',
+                'route_name' => 'central.system-audit.index',
+                'url' => '/system-audit',
+            ], [], $roles);
         });
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();

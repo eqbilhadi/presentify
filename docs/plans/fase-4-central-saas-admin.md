@@ -54,13 +54,13 @@ Fokus: Mengaktifkan penuh pengelolaan siklus hidup instansi dari UI Central sesu
 
 Fokus: Menyediakan jejak audit _immutable_ tingkat platform untuk seluruh aksi sensitif Admin SaaS dengan mengaktifkan izin `system.audit.view`.
 
-- [ ] **Langkah 17.1: Migrasi `sys_audit_trails`, Model & Service Audit Central**
+- [x] **Langkah 17.1: Migrasi `sys_audit_trails`, Model & Service Audit Central**
     - Migrasi Central DB (`database/migrations/`): tabel `sys_audit_trails` (`id`, `actor_user_id`, `actor_name`, `actor_email`, `tenant_id` nullable, `action`, `auditable_type`, `auditable_id`, `auditable_label`, `summary`, `before_json`, `after_json`, `metadata_json`, `ip_address`, `user_agent`, `created_at` tanpa `updated_at`) & Model `App\Models\CentralAuditTrail` (`use CentralConnection;`).
     - OOP Service `App\Services\Central\CentralAuditTrailService`: metode `record()` _immutable_ serta `listLogs()` dengan filter `action`, `tenant_id`, `actor_user_id`, rentang tanggal, dan pencarian.
     - Integrasikan pencatatan audit ke aksi Admin SaaS: `TenantController` (buat/ubah/suspend/hapus/kelola user tenant), `AiQuotaController` (ubah kuota/toggle AI), serta `Central\Rbac\UserController` & `RoleController` (perubahan akses Central).
     - Unit & feature test imutabilitas log, pencatatan `before_json`/`after_json` pada perubahan tenant & kuota AI, serta filter query.
 
-- [ ] **Langkah 17.2: UI & Endpoint Central System Audit Log (`/system-audit`)**
+- [x] **Langkah 17.2: UI & Endpoint Central System Audit Log (`/system-audit`)**
     - Thin Controller `App\Http\Controllers\Central\SystemAuditController` (`index`), rute `GET /system-audit` di `routes/central/operations.php` berproteksi `permission:system.audit.view`, dan penambahan menu **Audit Sistem** di `CentralMenuSeeder`.
     - Frontend React (`resources/js/pages/central/system-audit/index.tsx`, shadcn/ui + Wayfinder): filter tenant, aksi, pencarian, tabel/kartu `tabular-nums`, dialog detail perubahan (`before_json` vs `after_json`, IP, User Agent), serta empty/loading/error state.
     - Feature test isolasi domain (`404` di tenant) dan proteksi `permission:system.audit.view`.
