@@ -8,6 +8,16 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ### 2026-12-12
 
+#### Ditambah — Langkah 18.1: Backend & UI Dashboard Eksekutif Central (`/dashboard` Konteks Central — Selesai Milestone 18)
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **253 passed (2933 assertions)** (`117.45 detik`); `./vendor/bin/pint --test` & `./vendor/bin/phpstan analyse` (berkas Langkah 18.1) -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (132 file)**; `npm run build` (`vp build`) -> **2435 modul (0 error)**; `npx tsc --noEmit` -> **0 error**.
+
+- **OOP Service & Universal Dashboard Controller (`app/Services/Central/CentralDashboardService.php`, `app/Http/Controllers/Universal/DashboardController.php`, `routes/universal/dashboard.php`):**
+    - `CentralDashboardService` mengagregasi metrik real-time murni di Central DB (`total_tenants`, `active_tenants`, `suspended_tenants`, `total_users`, `active_mapped_users`, `ai_tokens_used_month`, `ai_tokens_limit_month`, `ai_requests_month`, `ai_failed_requests_month`, `pending_jobs_count`, `failed_jobs_count`, `audit_today_count`), 5 instansi terbaru, daftar instansi mendekati/melebihi 80% kuota AI bulan ini, dan 5 log audit terbaru (khusus pemegang `system.audit.view`).
+    - `DashboardController` memisahkan konteks secara aman: tetap merender `dashboard` di subdomain tenant dan merender `central/dashboard` di domain Central (dengan fallback aman tanpa bocor metrik bagi akun Central non-pengelola).
+- **UI Dashboard Eksekutif Central (`resources/js/pages/central/dashboard.tsx`):** Menyusun 4 metrik utama `tabular-nums`, daftar instansi terbaru, peringatan kuota AI `>= 80%`, panel kesehatan layanan & AI Gateway, navigasi cepat berbasis Wayfinder (sesuai hak akses aktif tanpa tautan mati), feed audit terbaru, serta fallback menuju `/workspace` bagi pengguna non-admin.
+- **Feature Tests (`tests/Feature/Central/CentralDashboardTest.php`):** Memverifikasi akurasi metrik agregat Central untuk Superadmin, isolasi fallback bagi user Central tanpa izin manajemen, dan kontinuitas render `dashboard` pada subdomain tenant.
+
 #### Ditambah — Langkah 17.2: UI & Endpoint Central System Audit Log (`/system-audit` — Selesai Milestone 17)
 
 **Verifikasi:** `php artisan test --parallel --processes=4` -> **251 passed (2867 assertions)** (`75.48 detik`); `./vendor/bin/pint --test` & `./vendor/bin/phpstan analyse` (berkas Langkah 17.2) -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (131 file)**; `npm run build` (`vp build`) -> **2434 modul (0 error)**; `npx tsc --noEmit` -> **0 error**.

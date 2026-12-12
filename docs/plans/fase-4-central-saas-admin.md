@@ -71,7 +71,7 @@ Fokus: Menyediakan jejak audit _immutable_ tingkat platform untuk seluruh aksi s
 
 Fokus: Menggantikan tampilan `/dashboard` statis ketika diakses Superadmin di domain Central dengan data operasional platform yang nyata.
 
-- [ ] **Langkah 18.1: Backend & UI Dashboard Eksekutif Central**
+- [x] **Langkah 18.1: Backend & UI Dashboard Eksekutif Central**
     - OOP Service `App\Services\Central\CentralDashboardService`: agregasi metrik real-time Central DB (`total_tenants`, `active_tenants`, `suspended_tenants`, `total_users`, `ai_tokens_used_month`, `ai_tokens_limit_month`, `pending_jobs_count`, `failed_jobs_count`, daftar 5 tenant terbaru, serta daftar tenant mendekati batas kuota AI `>= 80%`).
     - Perbarui `routes/universal/dashboard.php` + Controller tipis `App\Http\Controllers\Universal\DashboardController`: saat `tenancy()->initialized` tetap merender dashboard tenant, dan saat di domain Central merender `resources/js/pages/central/dashboard.tsx` dengan metrik nyata (atau fallback aman bila user Central belum memiliki akses manajemen).
     - Frontend React (`resources/js/pages/central/dashboard.tsx`, shadcn/ui + Wayfinder): metrik `tabular-nums`, daftar tenant terbaru & peringatan kuota AI, serta tautan cepat menuju `/tenants`, `/ai-quotas`, `/queue-monitor`, dan `/system-audit`.
