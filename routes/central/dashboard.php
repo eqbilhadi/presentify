@@ -1,0 +1,15 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Http\Controllers\Central\Dashboard\TenantOperationsDashboardController;
+use Illuminate\Support\Facades\Route;
+
+Route::middleware(['auth', 'verified'])
+    ->prefix('dashboard')
+    ->name('central.dashboard.')
+    ->group(function (): void {
+        Route::get('/tenants', TenantOperationsDashboardController::class)
+            ->middleware('permission:tenants.view')
+            ->name('tenants');
+    });

@@ -501,6 +501,7 @@ type ManageTenantDialogProps = {
     onClose: () => void;
     baseDomain: string;
     availableUsers: CentralGlobalUserOption[];
+    initialTab?: 'profile' | 'users';
 };
 
 export function ManageTenantDialog({
@@ -508,8 +509,9 @@ export function ManageTenantDialog({
     onClose,
     baseDomain,
     availableUsers,
+    initialTab = 'profile',
 }: ManageTenantDialogProps) {
-    const [activeTab, setActiveTab] = useState<'profile' | 'users'>('profile');
+    const [activeTab, setActiveTab] = useState<'profile' | 'users'>(initialTab);
     const [togglingStatus, setTogglingStatus] = useState(false);
     const [detachingUserId, setDetachingUserId] = useState<number | null>(null);
 
@@ -532,6 +534,7 @@ export function ManageTenantDialog({
             return;
         }
 
+        setActiveTab(initialTab);
         profileForm.clearErrors();
         profileForm.setData({
             name: tenant.name,
@@ -544,7 +547,7 @@ export function ManageTenantDialog({
         attachForm.clearErrors();
         attachForm.setData('user_id', '');
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [tenant?.id]);
+    }, [tenant?.id, initialTab]);
 
     const mappedUserIds = new Set(
         (tenant?.users ?? []).map((item) => item.user_id),

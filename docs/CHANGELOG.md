@@ -8,20 +8,31 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ### 2026-12-15
 
+#### Ditambah - Langkah 22.2: Dashboard Operasional Tenant (`/dashboard/tenants` - PRD F5.2)
+
+**Verifikasi (`[Full-Stack]`):** `php artisan test --parallel --processes=4` -> **271 passed (3361 assertions)** (`104.75 detik`); `./vendor/bin/phpstan analyse` (berkas Langkah 22.2: `TenantOperationsDashboardService.php`, `TenantOperationsDashboardController.php`) -> **0 error**; `npm run types:check` (`tsc --noEmit`) -> **0 error**; `npx vp check` (`tenant-operations.tsx`, `tenant-dialogs.tsx`) -> **0 warning/error**; `npm run build` (`vp build`) -> **2772 modul (0 error)**.
+
+- **OOP Service, Thin Controller & Route Central 1-Level (`app/Services/Central/Dashboard/TenantOperationsDashboardService.php`, `app/Http/Controllers/Central/Dashboard/TenantOperationsDashboardController.php`, `routes/central/dashboard.php`):**
+    - `TenantOperationsDashboardService` mengagregasi metrik murni di Central DB tanpa menyentuh database tenant: tenant baru bulan berjalan vs bulan lalu (beserta persentase tren nyata), total `sys_domains`, pecahan status provisioning (_Operasional_, _Onboarding_, _Domain Kosong_, _Disuspend_), rata-rata pengguna aktif per tenant, top 10 instansi dengan pengguna terbanyak (`sys_tenant_user`), serta daftar lifecycle tenant yang mendukung filter `search` dan `status`.
+    - Menambahkan endpoint Central `GET /dashboard/tenants` (`central.dashboard.tenants`) berproteksi `permission:tenants.view` beserta regenerasi Wayfinder (`resources/js/routes/central/dashboard/index.ts`).
+- **UI Dashboard Operasional Tenant (`resources/js/pages/central/dashboards/tenant-operations.tsx`, `resources/js/components/central/tenant-dialogs.tsx`):**
+    - Menampilkan `DashboardHeader`, 4 `KpiCard` (`tabular-nums`), **User Distribution Bar Chart** (grafik batang horizontal top 10 instansi via `recharts` + `ChartCard` + `--chart-1`/`--chart-2`), panel **Status Provisioning & Siklus Hidup**, serta **Tenant Health & Lifecycle Table** (tabel desktop + kartu mobile responsif) dengan pencarian, filter status, dan quick action (_Impersonate_, _Attach User_ membuka langsung tab pengguna di `ManageTenantDialog`, serta _Suspend / Aktifkan_ dengan state loading per baris).
+- **Feature Tests (`tests/Feature/Central/CentralTenantOperationsDashboardTest.php`):** Menguji isolasi domain (`404` di subdomain tenant), redirect guest & proteksi `permission:tenants.view` (`403`), akurasi agregasi metrik/top-users/provisioning breakdown, serta filter `status` dan `search`.
+
 #### Ditambah - Langkah 22.1: Upgrade Executive Overview (`/dashboard` Konteks Central - PRD F5.2)
 
 **Verifikasi (`[Full-Stack]`):** `php artisan test --parallel --processes=4` -> **269 passed (3282 assertions)** (`102.70 detik`); `./vendor/bin/phpstan analyse` (berkas Langkah 22.1: `CentralDashboardService.php`, `DashboardController.php`) -> **0 error**; `npm run types:check` (`tsc --noEmit`) -> **0 error**; `npx vp check resources/js/pages/central/dashboard.tsx` -> **0 warning/error**; `npm run build` (`vp build`) -> **2770 modul (0 error)**.
 
 - **Perluasan `CentralDashboardService` & `DashboardController` (`app/Services/Central/CentralDashboardService.php`, `app/Http/Controllers/Universal/DashboardController.php`):**
     - Menambahkan dukungan query `?growth_range=monthly|weekly` untuk menghasilkan `tenant_growth_series` (6 bulan terakhir atau 8 minggu terakhir) lengkap dengan jumlah instansi baru per periode dan akumulasi kumulatif dari baseline historis.
-    - Menambahkan `tenant_status_distribution` yang memecah seluruh instansi menjadi 3 kategori eksklusif (*Aktif* operasional, *Onboarding* tanpa domain/akun aktif, dan *Disuspend*) beserta persentasenya.
+    - Menambahkan `tenant_status_distribution` yang memecah seluruh instansi menjadi 3 kategori eksklusif (_Aktif_ operasional, _Onboarding_ tanpa domain/akun aktif, dan _Disuspend_) beserta persentasenya.
     - Menambahkan `actionable_alerts` terprioritas (`critical` lalu `warning`) yang mendeteksi pemakaian kuota AI `> 85%`, keberadaan `failed_jobs` di antrean Central, serta kendala provisioning (domain belum terpasang / instansi aktif tanpa pengguna) dengan target aksi terpetakan (`ai_quotas`, `queue_monitor`, `tenants`).
     - Memperluas `hasPlatformAccess()` agar turut mengenali izin `dashboard.executive.view`.
 - **Upgrade UI Executive Overview (`resources/js/pages/central/dashboard.tsx`):**
-    - Mengadopsi `DashboardHeader` (selector rentang grafik mingguan/bulanan via Inertia partial reload, tombol *Segarkan*, quick action Wayfinder) dan 4 `KpiCard` (`tabular-nums`, tautan kontekstual sesuai izin).
-    - Menambahkan **Tenant Growth Area Chart** dan **Tenant Status Donut Chart** berbasis `recharts` + `ChartCard` + variabel CSS `--chart-1` s.d. `--chart-5` lengkap dengan *loading* dan *empty state*.
+    - Mengadopsi `DashboardHeader` (selector rentang grafik mingguan/bulanan via Inertia partial reload, tombol _Segarkan_, quick action Wayfinder) dan 4 `KpiCard` (`tabular-nums`, tautan kontekstual sesuai izin).
+    - Menambahkan **Tenant Growth Area Chart** dan **Tenant Status Donut Chart** berbasis `recharts` + `ChartCard` + variabel CSS `--chart-1` s.d. `--chart-5` lengkap dengan _loading_ dan _empty state_.
     - Menambahkan **Actionable Alerts Table** (tabel desktop + kartu mobile responsif) dengan lencana tingkat keparahan dan tombol tindakan cepat Wayfinder (`/ai-quotas`, `/queue-monitor`, `/tenants`) yang menghormati izin aktif pengguna.
-- **Feature Tests (`tests/Feature/Central/CentralDashboardTest.php`):** Menambahkan verifikasi akurasi seri waktu bulanan & mingguan (termasuk baseline kumulatif), distribusi 3 status tenant, prioritas dan cakupan 3 kategori *Actionable Alerts*, serta keamanan fallback non-admin.
+- **Feature Tests (`tests/Feature/Central/CentralDashboardTest.php`):** Menambahkan verifikasi akurasi seri waktu bulanan & mingguan (termasuk baseline kumulatif), distribusi 3 status tenant, prioritas dan cakupan 3 kategori _Actionable Alerts_, serta keamanan fallback non-admin.
 
 #### Ditambah - Langkah 21.3: Restrukturisasi Sidebar Tenant (`TenantMenuSeeder` & Permissions - Selesai Milestone 21)
 
@@ -31,7 +42,7 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
     - Menambahkan 5 izin granular sub-dashboard (`dashboard.daily.view`, `dashboard.approvals.view`, `dashboard.fraud.view`, `dashboard.kiosk.view`, `dashboard.unit-analytics.view`) secara idempoten (`firstOrCreate`, mempertahankan `group = null` bila sudah terikat `rbac_menu_actions`).
     - Menyinkronkan matriks peran: `superadmin_saas` & `admin_tenant` (semua 5 izin), `verifier` (`dashboard.daily.view`, `dashboard.approvals.view`, `dashboard.unit-analytics.view`), `member` (`dashboard.daily.view`), dan `kiosk` (tanpa izin dashboard).
 - **Restrukturisasi Sidebar Tenant (`database/seeders/TenantMenuSeeder.php`):**
-    - Mengubah `Dashboard` menjadi *parent menu collapsible* (`url: null`, `route_name: null`, tetap `permission_prefix: 'dashboard'`) dengan 5 child menu terproteksi peran: *Kehadiran Harian* (`/dashboard`), *Persetujuan & Pengajuan* (`/dashboard/approvals`), *Integritas & Fraud* (`/dashboard/integrity-fraud`), *Kiosk & Sinkronisasi Offline* (`/dashboard/kiosk-offline`), dan *Analitik Unit & Disiplin* (`/dashboard/unit-analytics`).
+    - Mengubah `Dashboard` menjadi _parent menu collapsible_ (`url: null`, `route_name: null`, tetap `permission_prefix: 'dashboard'`) dengan 5 child menu terproteksi peran: _Kehadiran Harian_ (`/dashboard`), _Persetujuan & Pengajuan_ (`/dashboard/approvals`), _Integritas & Fraud_ (`/dashboard/integrity-fraud`), _Kiosk & Sinkronisasi Offline_ (`/dashboard/kiosk-offline`), dan _Analitik Unit & Disiplin_ (`/dashboard/unit-analytics`).
 - **Feature Tests (`tests/Feature/Tenant/TenantSidebarMenuStructureTest.php`):** Memverifikasi matriks izin granular, visibilitas child menu Dashboard per peran (`admin_tenant`, `verifier`, `member`, `kiosk`) lewat `MenuService`, serta upgrade idempoten dari struktur `Dashboard` datar lama tanpa duplikasi.
 
 #### Ditambah - Langkah 21.2: Restrukturisasi Sidebar Central (`CentralMenuSeeder` & Permissions)
@@ -41,9 +52,9 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 - **Izin Granular Sub-Dashboard Central (`database/seeders/CentralRolesAndPermissionsSeeder.php`):**
     - Menambahkan 5 izin granular (`dashboard.executive.view`, `dashboard.tenants.view`, `dashboard.ai.view`, `dashboard.security.view`, `dashboard.health.view`) dan menyinkronkannya ke `superadmin_saas` secara idempoten.
 - **Restrukturisasi 3 Grup Sidebar Central (`database/seeders/CentralMenuSeeder.php`):**
-    - Menyusun ulang navigasi ke 3 grup divider: **Pemantauan & Analitik** (parent collapsible `Dashboard` dengan 5 child: *Ringkasan Eksekutif*, *Operasional Tenant*, *Analitik & Kuota AI*, *Keamanan & Audit*, *Kesehatan Sistem*), **Operasional SaaS** (*Manajemen Tenant*, *Kuota AI Tenant*), dan **Sistem & Akses** (parent `Pengaturan RBAC` dengan label singkat *Menu*, *Hak Akses*, *Peran & Matriks*, *Pengguna*, serta *Audit Sistem* dan *Monitor Antrean*), lengkap dengan invalidasi cache `MenuService::invalidateAllInContext()`.
+    - Menyusun ulang navigasi ke 3 grup divider: **Pemantauan & Analitik** (parent collapsible `Dashboard` dengan 5 child: _Ringkasan Eksekutif_, _Operasional Tenant_, _Analitik & Kuota AI_, _Keamanan & Audit_, _Kesehatan Sistem_), **Operasional SaaS** (_Manajemen Tenant_, _Kuota AI Tenant_), dan **Sistem & Akses** (parent `Pengaturan RBAC` dengan label singkat _Menu_, _Hak Akses_, _Peran & Matriks_, _Pengguna_, serta _Audit Sistem_ dan _Monitor Antrean_), lengkap dengan invalidasi cache `MenuService::invalidateAllInContext()`.
 - **Pemeliharaan Header Grup di `MenuService` (`app/Services/Rbac/MenuService.php`):**
-    - Menyempurnakan `trimDividers()` agar header grup pembuka (*Pemantauan & Analitik*) tetap tampil ketika memiliki item aktif, sambil memangkas divider grup kosong (berurutan) maupun divider di akhir daftar.
+    - Menyempurnakan `trimDividers()` agar header grup pembuka (_Pemantauan & Analitik_) tetap tampil ketika memiliki item aktif, sambil memangkas divider grup kosong (berurutan) maupun divider di akhir daftar.
 - **Feature Tests (`tests/Feature/Central/CentralSidebarMenuStructureTest.php`):** Memverifikasi sinkronisasi 5 izin dashboard, struktur pohon 3 grup `MenuService`, upgrade idempoten dari label lama tanpa duplikasi, panjang label bebas truncation, serta pemangkasan divider kosong untuk peran terbatas.
 
 #### Ditambah - Langkah 21.1: Setup Library Chart & Komponen Dashboard Reusable (PRD F5.1)
@@ -53,11 +64,11 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 - **Chart Library & Wrapper shadcn/ui (`package.json`, `package-lock.json`, `resources/js/components/ui/chart.tsx`):**
     - Menginstal `recharts` (`^3.11.3`) dan menambahkan komponen `ChartContainer`, `ChartTooltip`, `ChartTooltipContent`, `ChartLegend`, `ChartLegendContent`, `ChartStyle`, serta `ChartConfig` dengan TypeScript ketat tanpa `any`, dukungan `tabular-nums`, dan adaptasi otomatis terhadap variabel CSS tema tenant (`--chart-1` s.d. `--chart-5`, light/dark mode).
 - **Trigger AI Command Bar (`resources/js/lib/ai-command-bar.ts`, `resources/js/components/ai/command-bar.tsx`):**
-    - Menambahkan helper `openAiCommandBar()` berbasis `CustomEvent` terketik serta listener pada `AiCommandBar` agar tombol *"Tanya AI"* di header dashboard langsung membuka dialog Command Bar sesuai hak akses `ai.command_bar.use`.
+    - Menambahkan helper `openAiCommandBar()` berbasis `CustomEvent` terketik serta listener pada `AiCommandBar` agar tombol _"Tanya AI"_ di header dashboard langsung membuka dialog Command Bar sesuai hak akses `ai.command_bar.use`.
 - **Komponen Dashboard Reusable (`resources/js/components/dashboard/types.ts`, `kpi-card.tsx`, `chart-card.tsx`, `dashboard-header.tsx`, `index.ts`):**
     - `KpiCard` & `KpiCardSkeleton`: angka `tabular-nums`, indikator tren naik/turun/datar (termasuk `invertPolarity`), ikon opsional, tautan Inertia opsional, fallback `-`, dan state skeleton.
-    - `ChartCard`: wrapper grafik dengan judul, deskripsi, filter rentang tanggal (`Select`), slot aksi, serta state *Loading*, *Error* (dengan tombol *Muat Ulang*), dan *Empty* informatif beserta CTA.
-    - `DashboardHeader`: judul sub-dashboard, deskripsi, metadata, *date range selector*, tombol *Segarkan*, tombol *"Tanya AI"* (otomatis tersembunyi bila tidak berizin), dan slot *quick actions*.
+    - `ChartCard`: wrapper grafik dengan judul, deskripsi, filter rentang tanggal (`Select`), slot aksi, serta state _Loading_, _Error_ (dengan tombol _Muat Ulang_), dan _Empty_ informatif beserta CTA.
+    - `DashboardHeader`: judul sub-dashboard, deskripsi, metadata, _date range selector_, tombol _Segarkan_, tombol _"Tanya AI"_ (otomatis tersembunyi bila tidak berizin), dan slot _quick actions_.
 
 ---
 
