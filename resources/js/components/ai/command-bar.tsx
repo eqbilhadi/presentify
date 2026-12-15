@@ -27,6 +27,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { usePermission } from '@/hooks/use-permission';
+import {
+    AI_COMMAND_BAR_OPEN_EVENT,
+    type AiCommandBarOpenDetail,
+} from '@/lib/ai-command-bar';
 import { savePendingAiPolicyDraft } from '@/lib/ai-policy-draft';
 import {
     policyDraft as commandPolicyDraftRoute,
@@ -202,10 +206,38 @@ export function AiCommandBar() {
             }
         };
 
-        window.addEventListener('keydown', handleKeyDown);
+        const handleOpenRequest = (event: Event) => {
+            const detail =
+                event instanceof CustomEvent
+                    ? (event.detail as AiCommandBarOpenDetail | undefined)
+                    : undefined;
+            const requestedTab =
+                detail?.tab === 'policy' && canDraftPolicy ? 'policy' : 'query';
 
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [canUseCommandBar]);
+            setActiveTab(requestedTab);
+
+            if (typeof detail?.prompt === 'string' && detail.prompt.trim()) {
+                if (requestedTab === 'policy') {
+                    setInstruction(detail.prompt);
+                } else {
+                    setQuestion(detail.prompt);
+                }
+            }
+
+            setOpen(true);
+        };
+
+        window.addEventListener('keydown', handleKeyDown);
+        window.addEventListener(AI_COMMAND_BAR_OPEN_EVENT, handleOpenRequest);
+
+        return () => {
+            window.removeEventListener('keydown', handleKeyDown);
+            window.removeEventListener(
+                AI_COMMAND_BAR_OPEN_EVENT,
+                handleOpenRequest,
+            );
+        };
+    }, [canUseCommandBar, canDraftPolicy]);
 
     useEffect(() => {
         if (!open) {

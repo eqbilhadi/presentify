@@ -38,7 +38,7 @@ Dokumen ini adalah rencana teknis bertahap untuk membangun arsitektur **Multi-Da
 
 Fokus: Memasang library grafik standar shadcn/ui dan merapikan hierarki navigasi sidebar di Central maupun Tenant.
 
-- [ ] **Langkah 21.1 `[Frontend Only]`: Setup Library Chart & Komponen Dashboard Reusable**
+- [x] **Langkah 21.1 `[Frontend Only]`: Setup Library Chart & Komponen Dashboard Reusable**
     - Install `recharts` di `package.json` dan tambahkan komponen shadcn/ui `resources/js/components/ui/chart.tsx`.
     - Buat komponen UI dasar yang konsisten di `resources/js/components/dashboard/`:
         - `kpi-card.tsx` (angka `tabular-nums`, tren persentase naik/turun, ikon, dan *skeleton state*).
@@ -50,7 +50,7 @@ Fokus: Memasang library grafik standar shadcn/ui dan merapikan hierarki navigasi
     - Perbarui `database/seeders/CentralRolesAndPermissionsSeeder.php` untuk menambahkan izin granular dashboard (`dashboard.executive.view`, `dashboard.tenants.view`, `dashboard.ai.view`, `dashboard.security.view`, `dashboard.health.view`) dan sinkronkan ke `superadmin_saas`.
     - Perbarui `database/seeders/CentralMenuSeeder.php` dengan struktur grup baru:
         - Divider **Pemantauan & Analitik** → Parent `Dashboard` (*collapsible*) dengan 5 child: *Ringkasan Eksekutif*, *Operasional Tenant*, *Analitik & Kuota AI*, *Keamanan & Audit*, *Kesehatan Sistem*.
-        - Divider **Operasional SaaS** → *Manajemen Tenant*, *Kuota AI Tenant*.
+        - Divider **Operasional SaaS** → *Manajemen Tenant*, *Kuota AI Tenant*, *Monitor Antrean*.
         - Divider **Sistem & Akses** → Parent `Pengaturan RBAC` (*Menu*, *Hak Akses*, *Peran & Matriks*, *Pengguna* — disingkat agar tidak terpotong di sidebar), dan *Audit Sistem*.
     - Feature test memverifikasi struktur pohon `MenuService` Central dan tidak ada duplikasi/label terpotong.
     - **Verifikasi:** `php artisan test --parallel --processes=4`, `./vendor/bin/phpstan analyse`.
