@@ -55,7 +55,7 @@ Fokus: Memasang library grafik standar shadcn/ui dan merapikan hierarki navigasi
     - Feature test memverifikasi struktur pohon `MenuService` Central dan tidak ada duplikasi/label terpotong.
     - **Verifikasi:** `php artisan test --parallel --processes=4`, `./vendor/bin/phpstan analyse`.
 
-- [ ] **Langkah 21.3 `[Backend Only]`: Restrukturisasi Sidebar Tenant (`TenantMenuSeeder` & Permissions)**
+- [x] **Langkah 21.3 `[Backend Only]`: Restrukturisasi Sidebar Tenant (`TenantMenuSeeder` & Permissions)**
     - Perbarui `database/seeders/TenantRolesAndPermissionsSeeder.php` dengan izin granular sub-dashboard tenant sesuai matriks role (`member` hanya akses ringkasan harian pribadi; `verifier` akses harian, approval, dan analitik unit; `admin_tenant` akses penuh 5 sub-dashboard).
     - Perbarui `database/seeders/TenantMenuSeeder.php` menjadikan **Dashboard** sebagai *parent menu collapsible* dengan 5 child: *Kehadiran Harian*, *Persetujuan & Pengajuan*, *Integritas & Fraud*, *Kiosk & Sinkronisasi Offline*, dan *Analitik Unit & Disiplin*.
     - Feature test memverifikasi visibilitas child menu dashboard untuk setiap role (`admin_tenant`, `verifier`, `member`).

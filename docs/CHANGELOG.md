@@ -4,6 +4,48 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ---
 
+## [Unreleased] - Fase 5: Modular Multi-Dashboard & Restrukturisasi Sidebar
+
+### 2026-12-15
+
+#### Ditambah - Langkah 21.3: Restrukturisasi Sidebar Tenant (`TenantMenuSeeder` & Permissions - Selesai Milestone 21)
+
+**Verifikasi (`[Backend Only]`):** `php artisan test --parallel --processes=4` -> **268 passed (3205 assertions)** (`101.32 detik`); `./vendor/bin/phpstan analyse` (berkas Langkah 21.3: `TenantRolesAndPermissionsSeeder.php`, `TenantMenuSeeder.php`) -> **0 error**.
+
+- **Izin Granular Sub-Dashboard Tenant (`database/seeders/TenantRolesAndPermissionsSeeder.php`):**
+    - Menambahkan 5 izin granular sub-dashboard (`dashboard.daily.view`, `dashboard.approvals.view`, `dashboard.fraud.view`, `dashboard.kiosk.view`, `dashboard.unit-analytics.view`) secara idempoten (`firstOrCreate`, mempertahankan `group = null` bila sudah terikat `rbac_menu_actions`).
+    - Menyinkronkan matriks peran: `superadmin_saas` & `admin_tenant` (semua 5 izin), `verifier` (`dashboard.daily.view`, `dashboard.approvals.view`, `dashboard.unit-analytics.view`), `member` (`dashboard.daily.view`), dan `kiosk` (tanpa izin dashboard).
+- **Restrukturisasi Sidebar Tenant (`database/seeders/TenantMenuSeeder.php`):**
+    - Mengubah `Dashboard` menjadi *parent menu collapsible* (`url: null`, `route_name: null`, tetap `permission_prefix: 'dashboard'`) dengan 5 child menu terproteksi peran: *Kehadiran Harian* (`/dashboard`), *Persetujuan & Pengajuan* (`/dashboard/approvals`), *Integritas & Fraud* (`/dashboard/integrity-fraud`), *Kiosk & Sinkronisasi Offline* (`/dashboard/kiosk-offline`), dan *Analitik Unit & Disiplin* (`/dashboard/unit-analytics`).
+- **Feature Tests (`tests/Feature/Tenant/TenantSidebarMenuStructureTest.php`):** Memverifikasi matriks izin granular, visibilitas child menu Dashboard per peran (`admin_tenant`, `verifier`, `member`, `kiosk`) lewat `MenuService`, serta upgrade idempoten dari struktur `Dashboard` datar lama tanpa duplikasi.
+
+#### Ditambah - Langkah 21.2: Restrukturisasi Sidebar Central (`CentralMenuSeeder` & Permissions)
+
+**Verifikasi (`[Backend Only]`):** `php artisan test --parallel --processes=4` -> **265 passed (3159 assertions)** (`79.57 detik`); `./vendor/bin/phpstan analyse` (berkas Langkah 21.2: `MenuService.php`, `CentralRolesAndPermissionsSeeder.php`, `CentralMenuSeeder.php`) -> **0 error**.
+
+- **Izin Granular Sub-Dashboard Central (`database/seeders/CentralRolesAndPermissionsSeeder.php`):**
+    - Menambahkan 5 izin granular (`dashboard.executive.view`, `dashboard.tenants.view`, `dashboard.ai.view`, `dashboard.security.view`, `dashboard.health.view`) dan menyinkronkannya ke `superadmin_saas` secara idempoten.
+- **Restrukturisasi 3 Grup Sidebar Central (`database/seeders/CentralMenuSeeder.php`):**
+    - Menyusun ulang navigasi ke 3 grup divider: **Pemantauan & Analitik** (parent collapsible `Dashboard` dengan 5 child: *Ringkasan Eksekutif*, *Operasional Tenant*, *Analitik & Kuota AI*, *Keamanan & Audit*, *Kesehatan Sistem*), **Operasional SaaS** (*Manajemen Tenant*, *Kuota AI Tenant*), dan **Sistem & Akses** (parent `Pengaturan RBAC` dengan label singkat *Menu*, *Hak Akses*, *Peran & Matriks*, *Pengguna*, serta *Audit Sistem* dan *Monitor Antrean*), lengkap dengan invalidasi cache `MenuService::invalidateAllInContext()`.
+- **Pemeliharaan Header Grup di `MenuService` (`app/Services/Rbac/MenuService.php`):**
+    - Menyempurnakan `trimDividers()` agar header grup pembuka (*Pemantauan & Analitik*) tetap tampil ketika memiliki item aktif, sambil memangkas divider grup kosong (berurutan) maupun divider di akhir daftar.
+- **Feature Tests (`tests/Feature/Central/CentralSidebarMenuStructureTest.php`):** Memverifikasi sinkronisasi 5 izin dashboard, struktur pohon 3 grup `MenuService`, upgrade idempoten dari label lama tanpa duplikasi, panjang label bebas truncation, serta pemangkasan divider kosong untuk peran terbatas.
+
+#### Ditambah - Langkah 21.1: Setup Library Chart & Komponen Dashboard Reusable (PRD F5.1)
+
+**Verifikasi (`[Frontend Only]`):** `npm run types:check` (`tsc --noEmit`) -> **0 error**; `npx vp check` (berkas Langkah 21.1) -> **0 warning/error (8 file terformat)**; `npm run build` (`vp build`) -> **2441 modul (0 error)**.
+
+- **Chart Library & Wrapper shadcn/ui (`package.json`, `package-lock.json`, `resources/js/components/ui/chart.tsx`):**
+    - Menginstal `recharts` (`^3.11.3`) dan menambahkan komponen `ChartContainer`, `ChartTooltip`, `ChartTooltipContent`, `ChartLegend`, `ChartLegendContent`, `ChartStyle`, serta `ChartConfig` dengan TypeScript ketat tanpa `any`, dukungan `tabular-nums`, dan adaptasi otomatis terhadap variabel CSS tema tenant (`--chart-1` s.d. `--chart-5`, light/dark mode).
+- **Trigger AI Command Bar (`resources/js/lib/ai-command-bar.ts`, `resources/js/components/ai/command-bar.tsx`):**
+    - Menambahkan helper `openAiCommandBar()` berbasis `CustomEvent` terketik serta listener pada `AiCommandBar` agar tombol *"Tanya AI"* di header dashboard langsung membuka dialog Command Bar sesuai hak akses `ai.command_bar.use`.
+- **Komponen Dashboard Reusable (`resources/js/components/dashboard/types.ts`, `kpi-card.tsx`, `chart-card.tsx`, `dashboard-header.tsx`, `index.ts`):**
+    - `KpiCard` & `KpiCardSkeleton`: angka `tabular-nums`, indikator tren naik/turun/datar (termasuk `invertPolarity`), ikon opsional, tautan Inertia opsional, fallback `-`, dan state skeleton.
+    - `ChartCard`: wrapper grafik dengan judul, deskripsi, filter rentang tanggal (`Select`), slot aksi, serta state *Loading*, *Error* (dengan tombol *Muat Ulang*), dan *Empty* informatif beserta CTA.
+    - `DashboardHeader`: judul sub-dashboard, deskripsi, metadata, *date range selector*, tombol *Segarkan*, tombol *"Tanya AI"* (otomatis tersembunyi bila tidak berizin), dan slot *quick actions*.
+
+---
+
 ## [Unreleased] — Fase 4: Penyempurnaan Admin SaaS Central
 
 ### 2026-12-15

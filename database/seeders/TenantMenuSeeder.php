@@ -28,14 +28,64 @@ class TenantMenuSeeder extends Seeder
         $approvers = [$superadmin, $adminTenant, $verifier];
         $admins = [$superadmin, $adminTenant];
 
-        $this->seedMenuWithActions([
+        $dashboardGroup = $this->seedMenuWithActions([
             'sort_num' => 10,
             'icon' => 'LayoutGrid',
             'label_name' => 'Dashboard',
-            'route_name' => 'dashboard',
-            'url' => '/dashboard',
+            'route_name' => null,
+            'url' => null,
             'permission_prefix' => 'dashboard',
         ], ['view'], $allEmployees);
+
+        $this->seedMenuWithActions([
+            'parent_id' => $dashboardGroup->id,
+            'sort_num' => 10,
+            'icon' => 'Activity',
+            'label_name' => 'Kehadiran Harian',
+            'route_name' => 'dashboard',
+            'url' => '/dashboard',
+            'permission_prefix' => 'dashboard.daily',
+        ], ['view'], $allEmployees);
+
+        $this->seedMenuWithActions([
+            'parent_id' => $dashboardGroup->id,
+            'sort_num' => 20,
+            'icon' => 'CheckSquare',
+            'label_name' => 'Persetujuan & Pengajuan',
+            'route_name' => 'tenant.dashboard.approvals',
+            'url' => '/dashboard/approvals',
+            'permission_prefix' => 'dashboard.approvals',
+        ], ['view'], $approvers);
+
+        $this->seedMenuWithActions([
+            'parent_id' => $dashboardGroup->id,
+            'sort_num' => 30,
+            'icon' => 'Shield',
+            'label_name' => 'Integritas & Fraud',
+            'route_name' => 'tenant.dashboard.integrity-fraud',
+            'url' => '/dashboard/integrity-fraud',
+            'permission_prefix' => 'dashboard.fraud',
+        ], ['view'], $admins);
+
+        $this->seedMenuWithActions([
+            'parent_id' => $dashboardGroup->id,
+            'sort_num' => 40,
+            'icon' => 'QrCode',
+            'label_name' => 'Kiosk & Sinkronisasi Offline',
+            'route_name' => 'tenant.dashboard.kiosk-offline',
+            'url' => '/dashboard/kiosk-offline',
+            'permission_prefix' => 'dashboard.kiosk',
+        ], ['view'], $admins);
+
+        $this->seedMenuWithActions([
+            'parent_id' => $dashboardGroup->id,
+            'sort_num' => 50,
+            'icon' => 'BarChart2',
+            'label_name' => 'Analitik Unit & Disiplin',
+            'route_name' => 'tenant.dashboard.unit-analytics',
+            'url' => '/dashboard/unit-analytics',
+            'permission_prefix' => 'dashboard.unit-analytics',
+        ], ['view'], $approvers);
 
         $attendanceGroup = $this->seedMenuWithActions([
             'sort_num' => 20,

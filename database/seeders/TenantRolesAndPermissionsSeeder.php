@@ -32,6 +32,15 @@ class TenantRolesAndPermissionsSeeder extends Seeder
         ['name' => 'audit.view', 'group' => 'AI & Audit'],
     ];
 
+    /** @var array<int, string> */
+    private const DASHBOARD_PERMISSIONS = [
+        'dashboard.daily.view',
+        'dashboard.approvals.view',
+        'dashboard.fraud.view',
+        'dashboard.kiosk.view',
+        'dashboard.unit-analytics.view',
+    ];
+
     public function run(): void
     {
         app(PermissionRegistrar::class)->forgetCachedPermissions();
@@ -56,9 +65,37 @@ class TenantRolesAndPermissionsSeeder extends Seeder
             $permissionIdsByName[$definition['name']] = $permission->id;
         }
 
-        $allIds = array_values($permissionIdsByName);
-        $roles['superadmin_saas']->permissions()->syncWithoutDetaching($allIds);
-        $roles['admin_tenant']->permissions()->syncWithoutDetaching($allIds);
+        /** @var array<string, string> $dashboardPermissionIds */
+        $dashboardPermissionIds = [];
+
+        foreach (self::DASHBOARD_PERMISSIONS as $permissionName) {
+            // Preserve menu-bound null group when TenantMenuSeeder already attached a MenuAction.
+            $permission = Permission::query()->firstOrCreate(
+                ['name' => $permissionName, 'guard_name' => 'web'],
+                ['group' => 'Dashboard'],
+            );
+            $dashboardPermissionIds[$permissionName] = $permission->id;
+        }
+
+        $allStandaloneIds = array_values($permissionIdsByName);
+        $allDashboardIds = array_values($dashboardPermissionIds);
+
+        $roles['superadmin_saas']->permissions()->syncWithoutDetaching(
+            array_merge($allStandaloneIds, $allDashboardIds),
+        );
+        $roles['admin_tenant']->permissions()->syncWithoutDetaching(
+            array_merge($allStandaloneIds, $allDashboardIds),
+        );
+
+        $roles['verifier']->permissions()->syncWithoutDetaching([
+            $dashboardPermissionIds['dashboard.daily.view'],
+            $dashboardPermissionIds['dashboard.approvals.view'],
+            $dashboardPermissionIds['dashboard.unit-analytics.view'],
+        ]);
+
+        $roles['member']->permissions()->syncWithoutDetaching([
+            $dashboardPermissionIds['dashboard.daily.view'],
+        ]);
 
         $roles['kiosk']->permissions()->syncWithoutDetaching([
             $permissionIdsByName['kiosk.qr.display'],
