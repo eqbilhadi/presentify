@@ -34,6 +34,10 @@ Route::middleware(['auth', 'verified'])
             ->middleware('permission:tenants.update')
             ->name('users.detach');
 
+        Route::post('/{tenant}/impersonate', [TenantController::class, 'impersonate'])
+            ->middleware('permission:tenants.manage')
+            ->name('impersonate');
+
         Route::delete('/{tenant}', [TenantController::class, 'destroy'])
             ->middleware('permission:tenants.delete')
             ->name('destroy');

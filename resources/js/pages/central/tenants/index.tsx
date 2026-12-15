@@ -3,6 +3,7 @@ import {
     AlertCircle,
     Building2,
     ExternalLink,
+    LogIn,
     Plus,
     Power,
     RotateCcw,
@@ -14,6 +15,7 @@ import { useState } from 'react';
 import {
     CreateTenantDialog,
     DeleteTenantDialog,
+    ImpersonateTenantDialog,
     ManageTenantDialog,
 } from '@/components/central/tenant-dialogs';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -83,6 +85,7 @@ export default function CentralTenantsIndex({
     const canCreate = can('tenants.create');
     const canUpdate = can('tenants.update');
     const canDelete = can('tenants.delete');
+    const canManage = can('tenants.manage');
 
     const [search, setSearch] = useState(filters.search);
     const [isFiltering, setIsFiltering] = useState(false);
@@ -95,6 +98,8 @@ export default function CentralTenantsIndex({
     const [managingTenantId, setManagingTenantId] = useState<string | null>(
         null,
     );
+    const [impersonatingTenant, setImpersonatingTenant] =
+        useState<CentralTenantItem | null>(null);
     const [deletingTenant, setDeletingTenant] =
         useState<CentralTenantItem | null>(null);
 
@@ -407,7 +412,9 @@ export default function CentralTenantsIndex({
                                         <th className="px-4 py-3 font-medium">
                                             Terdaftar
                                         </th>
-                                        {(canUpdate || canDelete) && (
+                                        {(canManage ||
+                                            canUpdate ||
+                                            canDelete) && (
                                             <th className="px-4 py-3 text-right font-medium">
                                                 Aksi
                                             </th>
@@ -496,9 +503,31 @@ export default function CentralTenantsIndex({
                                                         tenant.created_at,
                                                     )}
                                                 </td>
-                                                {(canUpdate || canDelete) && (
+                                                {(canManage ||
+                                                    canUpdate ||
+                                                    canDelete) && (
                                                     <td className="px-4 py-3.5 text-right align-top">
                                                         <div className="inline-flex items-center justify-end gap-1">
+                                                            {canManage &&
+                                                                tenant.is_active && (
+                                                                    <Button
+                                                                        type="button"
+                                                                        variant="secondary"
+                                                                        size="sm"
+                                                                        onClick={() =>
+                                                                            setImpersonatingTenant(
+                                                                                tenant,
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        <LogIn
+                                                                            className="mr-1.5 size-3.5"
+                                                                            aria-hidden="true"
+                                                                        />
+                                                                        Masuk
+                                                                        Dukungan
+                                                                    </Button>
+                                                                )}
                                                             {canUpdate && (
                                                                 <>
                                                                     <Button
@@ -629,8 +658,30 @@ export default function CentralTenantsIndex({
                                             </span>
                                         </div>
 
-                                        {(canUpdate || canDelete) && (
+                                        {(canManage ||
+                                            canUpdate ||
+                                            canDelete) && (
                                             <div className="flex flex-wrap gap-2 pt-1">
+                                                {canManage &&
+                                                    tenant.is_active && (
+                                                        <Button
+                                                            type="button"
+                                                            variant="secondary"
+                                                            size="sm"
+                                                            onClick={() =>
+                                                                setImpersonatingTenant(
+                                                                    tenant,
+                                                                )
+                                                            }
+                                                            className="min-h-11 w-full"
+                                                        >
+                                                            <LogIn
+                                                                className="mr-1.5 size-3.5"
+                                                                aria-hidden="true"
+                                                            />
+                                                            Masuk Dukungan
+                                                        </Button>
+                                                    )}
                                                 {canUpdate && (
                                                     <>
                                                         <Button
@@ -722,6 +773,14 @@ export default function CentralTenantsIndex({
                     onClose={() => setManagingTenantId(null)}
                     baseDomain={baseDomain}
                     availableUsers={availableUsers}
+                />
+            )}
+
+            {canManage && (
+                <ImpersonateTenantDialog
+                    tenant={impersonatingTenant}
+                    baseDomain={baseDomain}
+                    onClose={() => setImpersonatingTenant(null)}
                 />
             )}
 

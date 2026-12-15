@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\Auth\SsoService;
 use App\Services\Auth\WorkspaceService;
 use App\Services\Rbac\MenuService;
 use App\Services\Tenant\TerminologyService;
@@ -81,6 +82,10 @@ class HandleInertiaRequests extends Middleware
             ? $this->menuService->getMenusForUser($user)
             : [];
 
+        $impersonation = ($activeTenant instanceof Tenant && $request->hasSession())
+            ? $request->session()->get(SsoService::IMPERSONATION_SESSION_KEY)
+            : null;
+
         return [
             ...parent::share($request),
             'name' => config('app.name'),
@@ -88,6 +93,7 @@ class HandleInertiaRequests extends Middleware
                 'user' => $user,
                 'permissions' => $permissions,
                 'menus' => $menus,
+                'impersonation' => is_array($impersonation) ? $impersonation : null,
             ],
             'tenancy' => [
                 'current' => $currentTenant,

@@ -28,10 +28,22 @@ export type TenancyState = {
     terminology?: Record<string, string>;
 };
 
+export type ImpersonationSession = {
+    actor_user_id: number;
+    actor_name: string;
+    actor_email: string | null;
+    target_user_id: number;
+    target_user_name: string;
+    target_user_email: string;
+    reason: string | null;
+    started_at: string;
+};
+
 export type Auth = {
     user: User;
     permissions: string[];
     menus: MenuNode[];
+    impersonation?: ImpersonationSession | null;
 };
 
 export type Passkey = {

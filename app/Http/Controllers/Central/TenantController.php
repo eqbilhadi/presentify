@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Central;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Central\AttachTenantUserRequest;
 use App\Http\Requests\Central\DeleteTenantRequest;
+use App\Http\Requests\Central\ImpersonateTenantRequest;
 use App\Http\Requests\Central\StoreTenantRequest;
 use App\Http\Requests\Central\UpdateTenantRequest;
 use App\Models\Tenant;
@@ -17,6 +18,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 class TenantController extends Controller
 {
@@ -198,6 +200,35 @@ class TenantController extends Controller
         ]);
 
         return to_route('central.tenants.index');
+    }
+
+    public function impersonate(ImpersonateTenantRequest $request, Tenant $tenant): SymfonyResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        /** @var array{reason: string, target_user_id?: int|null} $validated */
+        $validated = $request->validated();
+        $targetUserId = is_numeric($validated['target_user_id'] ?? null)
+            ? (int) $validated['target_user_id']
+            : null;
+
+        $result = $this->tenantManagementService->createImpersonationRedirect(
+            tenant: $tenant,
+            actor: $actor,
+            reason: $validated['reason'],
+            request: $request,
+            targetUserId: $targetUserId,
+        );
+
+        if ($request->expectsJson() && ! $request->header('X-Inertia')) {
+            return response()->json([
+                'message' => "Sesi dukungan untuk instansi \"{$tenant->name}\" siap dibuka.",
+                'callback_url' => $result['callback_url'],
+                'target_user' => $result['target_user'],
+            ]);
+        }
+
+        return Inertia::location($result['callback_url']);
     }
 
     public function destroy(DeleteTenantRequest $request, Tenant $tenant): RedirectResponse|JsonResponse

@@ -2,7 +2,9 @@ import { router, useForm } from '@inertiajs/react';
 import {
     AlertTriangle,
     Building2,
+    LogIn,
     Power,
+    ShieldAlert,
     Trash2,
     UserPlus,
     Users,
@@ -32,6 +34,7 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import {
     destroy as destroyTenantRoute,
+    impersonate as impersonateTenantRoute,
     store as storeTenantRoute,
     toggleStatus as toggleTenantStatusRoute,
     update as updateTenantRoute,
@@ -1243,6 +1246,159 @@ export function DeleteTenantDialog({
                                         <Spinner className="mr-1.5 size-4" />
                                     )}
                                     Hapus Permanen
+                                </Button>
+                            </DialogFooter>
+                        </form>
+                    </>
+                )}
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+export function ImpersonateTenantDialog({
+    tenant,
+    baseDomain,
+    onClose,
+}: {
+    tenant: CentralTenantItem | null;
+    baseDomain: string;
+    onClose: () => void;
+}) {
+    const form = useForm({
+        reason: '',
+    });
+
+    const errors = form.errors as Record<string, string | undefined>;
+    const generalError = errors.tenant ?? errors.target_user_id;
+
+    function handleClose() {
+        if (form.processing) {
+            return;
+        }
+        form.reset();
+        form.clearErrors();
+        onClose();
+    }
+
+    function handleSubmit(event: React.FormEvent) {
+        event.preventDefault();
+        if (!tenant) {
+            return;
+        }
+
+        form.post(impersonateTenantRoute.url({ tenant: tenant.id }), {
+            preserveScroll: true,
+        });
+    }
+
+    return (
+        <Dialog
+            open={tenant !== null}
+            onOpenChange={(open) => {
+                if (!open) {
+                    handleClose();
+                }
+            }}
+        >
+            <DialogContent className="sm:max-w-lg">
+                {tenant && (
+                    <>
+                        <DialogHeader>
+                            <DialogTitle className="flex items-center gap-2 text-base">
+                                <ShieldAlert
+                                    className="size-4 text-amber-600 dark:text-amber-400"
+                                    aria-hidden="true"
+                                />
+                                Masuk Sesi Dukungan Instansi
+                            </DialogTitle>
+                            <DialogDescription className="text-xs leading-relaxed">
+                                Masuk sementara ke{' '}
+                                <span className="font-mono font-medium text-foreground">
+                                    {tenant.primary_domain}.{baseDomain}
+                                </span>{' '}
+                                sebagai Admin Tenant aktif melalui one-time SSO
+                                token (berlaku 60 detik).
+                            </DialogDescription>
+                        </DialogHeader>
+
+                        <Alert className="border-amber-300 bg-amber-50/80 text-amber-950 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-100">
+                            <ShieldAlert
+                                className="size-4 text-amber-700 dark:text-amber-300"
+                                aria-hidden="true"
+                            />
+                            <AlertTitle className="text-xs font-semibold">
+                                Sesi Tercatat di Audit Sistem Central
+                            </AlertTitle>
+                            <AlertDescription className="mt-1 text-xs">
+                                Identitas Anda, instansi tujuan, akun Admin
+                                Tenant yang digunakan, serta alasan dukungan
+                                akan direkam secara permanen di{' '}
+                                <span className="font-mono">
+                                    sys_audit_trails
+                                </span>
+                                .
+                            </AlertDescription>
+                        </Alert>
+
+                        {generalError && (
+                            <Alert variant="destructive">
+                                <AlertTriangle
+                                    className="size-4"
+                                    aria-hidden="true"
+                                />
+                                <AlertDescription className="text-xs">
+                                    {generalError}
+                                </AlertDescription>
+                            </Alert>
+                        )}
+
+                        <form onSubmit={handleSubmit} className="space-y-4">
+                            <div className="space-y-1.5">
+                                <Label htmlFor="impersonation-reason">
+                                    Alasan Sesi Dukungan
+                                </Label>
+                                <Input
+                                    id="impersonation-reason"
+                                    value={form.data.reason}
+                                    onChange={(event) =>
+                                        form.setData(
+                                            'reason',
+                                            event.target.value,
+                                        )
+                                    }
+                                    placeholder="Tuliskan tiket atau kendala yang sedang diperiksa (minimal 5 karakter)"
+                                    maxLength={255}
+                                    required
+                                />
+                                <InputError message={errors.reason} />
+                            </div>
+
+                            <DialogFooter className="gap-2">
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={handleClose}
+                                    disabled={form.processing}
+                                >
+                                    Batal
+                                </Button>
+                                <Button
+                                    type="submit"
+                                    disabled={
+                                        form.processing ||
+                                        form.data.reason.trim().length < 5
+                                    }
+                                >
+                                    {form.processing ? (
+                                        <Spinner className="mr-1.5 size-4" />
+                                    ) : (
+                                        <LogIn
+                                            className="mr-1.5 size-4"
+                                            aria-hidden="true"
+                                        />
+                                    )}
+                                    Masuk Dukungan
                                 </Button>
                             </DialogFooter>
                         </form>

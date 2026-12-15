@@ -12,8 +12,13 @@ use Stancl\Tenancy\Database\Concerns\CentralConnection;
  * @property string $token_hash
  * @property int $user_id
  * @property string $target_tenant_id
+ * @property int|null $impersonated_by_user_id
+ * @property string|null $impersonation_reason
  * @property Carbon $expires_at
  * @property Carbon|null $used_at
+ * @property-read User|null $user
+ * @property-read User|null $impersonator
+ * @property-read Tenant|null $targetTenant
  */
 class SsoToken extends Model
 {
@@ -25,6 +30,8 @@ class SsoToken extends Model
         'token_hash',
         'user_id',
         'target_tenant_id',
+        'impersonated_by_user_id',
+        'impersonation_reason',
         'expires_at',
         'used_at',
     ];
@@ -32,8 +39,9 @@ class SsoToken extends Model
     protected function casts(): array
     {
         return [
+            'impersonated_by_user_id' => 'integer',
             'expires_at' => 'datetime',
-            'used_at'    => 'datetime',
+            'used_at' => 'datetime',
         ];
     }
 
@@ -49,6 +57,14 @@ class SsoToken extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function impersonator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'impersonated_by_user_id');
     }
 
     /**

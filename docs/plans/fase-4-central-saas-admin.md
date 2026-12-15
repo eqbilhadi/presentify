@@ -95,7 +95,7 @@ Fokus: Memberikan visibilitas dan kendali pemulihan job asinkron (`jobs` & `fail
 
 Fokus: Memungkinkan Superadmin SaaS masuk sementara ke subdomain instansi untuk troubleshooting tanpa password pengguna dan dengan jejak audit penuh.
 
-- [ ] **Langkah 20.1: Backend & UI Support Impersonation via One-Time SSO Token**
+- [x] **Langkah 20.1: Backend & UI Support Impersonation via One-Time SSO Token**
     - Perbarui `SsoService` / `Auth\SsoToken` agar mendukung flag metadata impersonasi (`impersonated_by_user_id` di payload/session) serta metode `CentralTenantManagementService::createImpersonationRedirect()` yang memvalidasi `tenants.manage`, memilih Admin Tenant target aktif di instansi tersebut, mencatat event `tenant.impersonation_started` ke `CentralAuditTrailService`, dan menerbitkan _One-Time SSO Token_ (TTL 60 detik).
     - Rute `POST /tenants/{tenant}/impersonate` di `routes/central/tenancy.php` (`permission:tenants.manage`) dan tombol **Masuk Dukungan** pada halaman `/tenants` (dengan dialog konfirmasi alasan dukungan).
     - Penanda banner di layout aplikasi tenant (`AppSidebarLayout` / `AppSidebarHeader`) ketika sesi aktif merupakan sesi impersonasi dukungan, lengkap dengan tombol **Keluar Sesi Dukungan** untuk kembali ke domain Central.

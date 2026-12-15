@@ -10,7 +10,9 @@ use App\Models\Role;
 use App\Models\Tenant;
 use App\Models\TenantUser;
 use App\Models\User;
+use App\Services\Auth\SsoService;
 use App\Services\Rbac\MenuService;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
@@ -45,6 +47,7 @@ class CentralTenantManagementService
     public function __construct(
         private readonly MenuService $menuService,
         private readonly CentralAuditTrailService $auditTrailService,
+        private readonly SsoService $ssoService,
     ) {}
 
     /**
@@ -482,6 +485,138 @@ class CentralTenantManagementService
             before: $before,
             tenantId: $tenantKey,
         );
+    }
+
+    /**
+     * Issues a 60-second audited one-time SSO callback URL for Support Impersonation.
+     *
+     * @return array{
+     *     callback_url: string,
+     *     target_user: array{id: int, name: string, email: string},
+     * }
+     */
+    public function createImpersonationRedirect(
+        Tenant $tenant,
+        User $actor,
+        string $reason,
+        Request $request,
+        ?int $targetUserId = null,
+    ): array {
+        if (! $tenant->is_active) {
+            throw ValidationException::withMessages([
+                'tenant' => 'Instansi sedang disuspend. Aktifkan instansi terlebih dahulu sebelum memulai sesi dukungan.',
+            ]);
+        }
+
+        $trimmedReason = trim($reason);
+        $tenantKey = (string) $tenant->getTenantKey();
+
+        /** @var array<int, int> $activeMappedUserIds */
+        $activeMappedUserIds = TenantUser::query()
+            ->where('tenant_id', $tenantKey)
+            ->where('is_active', true)
+            ->orderBy('user_id')
+            ->pluck('user_id')
+            ->map(static fn (mixed $id): int => (int) $id)
+            ->values()
+            ->all();
+
+        if ($activeMappedUserIds === []) {
+            throw ValidationException::withMessages([
+                'target_user_id' => 'Instansi ini belum memiliki pengguna aktif untuk sesi dukungan.',
+            ]);
+        }
+
+        $resolvedTargetUserId = null;
+        if ($targetUserId !== null) {
+            if (! in_array($targetUserId, $activeMappedUserIds, true)) {
+                throw ValidationException::withMessages([
+                    'target_user_id' => 'Pengguna target tidak memiliki akses aktif pada instansi ini.',
+                ]);
+            }
+
+            $resolvedTargetUserId = $targetUserId;
+        } else {
+            $this->runInsideTenant($tenant, static function () use ($activeMappedUserIds, &$resolvedTargetUserId): void {
+                $adminRoleId = DB::table('rbac_roles')
+                    ->where('name', 'admin_tenant')
+                    ->where('guard_name', 'web')
+                    ->value('id');
+
+                if ($adminRoleId === null) {
+                    return;
+                }
+
+                $candidateId = DB::table('rbac_model_has_roles')
+                    ->where('role_id', $adminRoleId)
+                    ->where('model_type', User::class)
+                    ->whereIn('model_id', $activeMappedUserIds)
+                    ->orderBy('model_id')
+                    ->value('model_id');
+
+                if (is_numeric($candidateId)) {
+                    $resolvedTargetUserId = (int) $candidateId;
+                }
+            });
+        }
+
+        if ($resolvedTargetUserId === null) {
+            throw ValidationException::withMessages([
+                'target_user_id' => 'Instansi ini belum memiliki Admin Tenant aktif untuk sesi dukungan.',
+            ]);
+        }
+
+        $targetUser = User::query()->find($resolvedTargetUserId);
+        if (! $targetUser instanceof User) {
+            throw ValidationException::withMessages([
+                'target_user_id' => 'Akun Admin Tenant target tidak ditemukan di Central DB.',
+            ]);
+        }
+
+        $tenant->loadMissing('domains');
+        $callbackUrl = $this->ssoService->createCallbackUrl(
+            user: $targetUser,
+            tenant: $tenant,
+            request: $request,
+            state: null,
+            impersonator: $actor,
+            impersonationReason: $trimmedReason,
+        );
+
+        $this->auditTrailService->record(
+            action: CentralAuditTrail::ACTION_IMPERSONATION_STARTED,
+            auditableType: Tenant::class,
+            auditableId: $tenantKey,
+            auditableLabel: "{$tenant->name} ({$tenant->slug})",
+            summary: sprintf(
+                'Memulai sesi dukungan ke instansi "%s" sebagai %s (%s).',
+                $tenant->name,
+                $targetUser->name,
+                $targetUser->email,
+            ),
+            before: null,
+            after: [
+                'target_user_id' => $targetUser->id,
+                'target_user_name' => $targetUser->name,
+                'target_user_email' => $targetUser->email,
+                'reason' => $trimmedReason,
+            ],
+            metadata: [
+                'ttl_seconds' => 60,
+                'impersonated_by_user_id' => $actor->id,
+            ],
+            tenantId: $tenantKey,
+            actorUser: $actor,
+        );
+
+        return [
+            'callback_url' => $callbackUrl,
+            'target_user' => [
+                'id' => $targetUser->id,
+                'name' => $targetUser->name,
+                'email' => $targetUser->email,
+            ],
+        ];
     }
 
     /**

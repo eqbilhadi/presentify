@@ -34,4 +34,9 @@ class SsoClientController extends Controller
     {
         return $this->ssoService->logoutTenantAndRedirectToCentralSlo($request);
     }
+
+    public function leaveImpersonation(Request $request): SymfonyResponse
+    {
+        return $this->ssoService->leaveImpersonationAndReturnToCentral($request);
+    }
 }

@@ -20,6 +20,8 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
 class SsoService
 {
+    public const IMPERSONATION_SESSION_KEY = 'support_impersonation';
+
     private const TTL_SECONDS = 60;
 
     private const TOKEN_BYTES = 32;
@@ -28,8 +30,12 @@ class SsoService
 
     private const STATE_SESSION_KEY = 'sso_state';
 
-    public function issueToken(User $user, Tenant $tenant): string
-    {
+    public function issueToken(
+        User $user,
+        Tenant $tenant,
+        ?User $impersonator = null,
+        ?string $impersonationReason = null,
+    ): string {
         $hasAccess = $tenant->is_active && TenantUser::query()
             ->where('tenant_id', $tenant->getTenantKey())
             ->where('user_id', $user->id)
@@ -41,11 +47,16 @@ class SsoService
         }
 
         $plainToken = bin2hex(random_bytes(self::TOKEN_BYTES));
+        $normalizedReason = is_string($impersonationReason) && trim($impersonationReason) !== ''
+            ? Str::limit(trim($impersonationReason), 255, '')
+            : null;
 
         SsoToken::create([
             'token_hash' => hash('sha256', $plainToken),
             'user_id' => $user->id,
             'target_tenant_id' => $tenant->getTenantKey(),
+            'impersonated_by_user_id' => $impersonator?->id,
+            'impersonation_reason' => $impersonator instanceof User ? $normalizedReason : null,
             'expires_at' => now()->addSeconds(self::TTL_SECONDS),
         ]);
 
@@ -57,8 +68,10 @@ class SsoService
         Tenant $tenant,
         ?Request $request = null,
         ?string $state = null,
+        ?User $impersonator = null,
+        ?string $impersonationReason = null,
     ): string {
-        $plainToken = $this->issueToken($user, $tenant);
+        $plainToken = $this->issueToken($user, $tenant, $impersonator, $impersonationReason);
 
         return $this->buildCallbackUrl($tenant, $plainToken, $request, $state);
     }
@@ -121,9 +134,12 @@ class SsoService
 
         $centralConnection = config('tenancy.database.central_connection');
         $errorMessage = null;
+        /** @var array<string, mixed>|null $impersonationPayload */
+        $impersonationPayload = null;
 
-        $user = DB::connection($centralConnection)->transaction(function () use ($plainToken, $tenant, &$errorMessage): ?User {
+        $user = DB::connection($centralConnection)->transaction(function () use ($plainToken, $tenant, &$errorMessage, &$impersonationPayload): ?User {
             $token = SsoToken::query()
+                ->with('impersonator:id,name,email')
                 ->where('token_hash', hash('sha256', $plainToken))
                 ->lockForUpdate()
                 ->first();
@@ -149,6 +165,10 @@ class SsoService
                 ->where('is_active', true)
                 ->first();
 
+            $impersonatorId = $token->impersonated_by_user_id;
+            $impersonator = $token->impersonator;
+            $impersonationReason = $token->impersonation_reason;
+
             // Delete immediately after lookup so the one-time token cannot be replayed.
             $token->delete();
 
@@ -156,6 +176,19 @@ class SsoService
                 $errorMessage = 'Pengguna tidak memiliki akses aktif ke instansi ini.';
 
                 return null;
+            }
+
+            if ($impersonatorId !== null) {
+                $impersonationPayload = [
+                    'actor_user_id' => $impersonatorId,
+                    'actor_name' => $impersonator instanceof User ? $impersonator->name : 'Superadmin Central',
+                    'actor_email' => $impersonator instanceof User ? $impersonator->email : null,
+                    'target_user_id' => $user->id,
+                    'target_user_name' => $user->name,
+                    'target_user_email' => $user->email,
+                    'reason' => $impersonationReason,
+                    'started_at' => now()->toIso8601String(),
+                ];
             }
 
             $membership->update(['last_accessed_at' => now()]);
@@ -172,6 +205,12 @@ class SsoService
         if ($request?->hasSession()) {
             $request->session()->regenerate();
             $request->session()->put(ScopeSessions::$tenantIdKey, $tenant->getTenantKey());
+
+            if ($impersonationPayload !== null) {
+                $request->session()->put(self::IMPERSONATION_SESSION_KEY, $impersonationPayload);
+            } else {
+                $request->session()->forget(self::IMPERSONATION_SESSION_KEY);
+            }
         }
 
         return $user;
@@ -216,6 +255,22 @@ class SsoService
         }
 
         return Inertia::location($this->createCentralSloUrl($request));
+    }
+
+    /**
+     * Ends only the impersonated tenant session and returns the operator to Central /tenants.
+     */
+    public function leaveImpersonationAndReturnToCentral(Request $request): SymfonyResponse
+    {
+        Auth::guard('web')->logout();
+
+        if ($request->hasSession()) {
+            $request->session()->forget(self::IMPERSONATION_SESSION_KEY);
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+        }
+
+        return Inertia::location($this->buildCentralUrl($request, '/tenants'));
     }
 
     public function createCentralSloUrl(Request $request): string
