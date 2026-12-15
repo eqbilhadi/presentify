@@ -83,7 +83,7 @@ Fokus: Menggantikan tampilan `/dashboard` statis ketika diakses Superadmin di do
 
 Fokus: Memberikan visibilitas dan kendali pemulihan job asinkron (`jobs` & `failed_jobs`) kepada Superadmin SaaS dari UI Central.
 
-- [ ] **Langkah 19.1: Backend & UI Panel Queue Monitor (`/queue-monitor`)**
+- [x] **Langkah 19.1: Backend & UI Panel Queue Monitor (`/queue-monitor`)**
     - OOP Service `App\Services\Central\QueueMonitorService`: membaca antrean tertunda (`jobs`), daftar job gagal (`failed_jobs` beserta ringkasan exception dan parsing nama job/payload aman), aksi `retryJob($uuid)`, `retryAll()`, `deleteFailedJob($uuid)`, dan `flushFailedJobs()` melalui `Artisan::call('queue:retry', ...)` / query aman, serta mencatat aksi retry/flush ke `CentralAuditTrailService`.
     - Thin Controller `App\Http\Controllers\Central\QueueMonitorController`, rute 1-level di `routes/central/operations.php` (`GET /queue-monitor`, `POST /queue-monitor/failed/{uuid}/retry`, `POST /queue-monitor/failed/retry-all`, `DELETE /queue-monitor/failed/{uuid}` berproteksi `permission:system.audit.view`), dan menu **Monitor Antrean** di `CentralMenuSeeder`.
     - Frontend React (`resources/js/pages/central/queue-monitor/index.tsx`, shadcn/ui + Wayfinder): metrik ringkas (`pending`, `failed` `tabular-nums`), tab **Job Gagal** & **Antrean Tertunda**, dialog detail stack trace error, tombol **Retry** / **Hapus** dengan konfirmasi, serta empty/loading/error state.

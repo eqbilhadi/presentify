@@ -6,6 +6,22 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ## [Unreleased] — Fase 4: Penyempurnaan Admin SaaS Central
 
+### 2026-12-15
+
+#### Ditambah — Langkah 19.1: Backend & UI Panel Queue Monitor (`/queue-monitor` — Selesai Milestone 19)
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **257 passed (3021 assertions)** (`83.64 detik`, ditambah verifikasi final `CentralQueueMonitorTest` **4 passed, 83 assertions**); `./vendor/bin/pint --test` & `./vendor/bin/phpstan analyse` (berkas Langkah 19.1) -> **0 error**; `npm run check:fix` (`vp check --fix`) -> **0 warning/error (134 file)**; `npm run build` (`vp build`) -> **2438 modul (0 error)**; `npx tsc --noEmit` -> **0 error**.
+
+- **OOP Service, FormRequest, Thin Controller & Route 1-Level (`app/Services/Central/QueueMonitorService.php`, `app/Http/Requests/Central/BulkQueueActionRequest.php`, `app/Http/Controllers/Central/QueueMonitorController.php`, `routes/central/operations.php`):**
+    - `QueueMonitorService` membaca antrean tertunda (`jobs`) dan job gagal (`failed_jobs`) murni pada koneksi Central DB dengan parsing JSON payload aman tanpa PHP `unserialize()`, resolusi otomatis nama instansi berdasarkan `tenant_id`, serta ringkasan exception dan stack trace lengkap.
+    - Menyediakan aksi `retryJob($uuid)`, `retryAll(?string $queue)`, `deleteFailedJob($uuid)`, dan `flushFailedJobs(?string $queue)` dengan pencatatan audit *immutable* (`queue.job_retried`, `queue.job_deleted`) ke `CentralAuditTrailService` dan proteksi `endTenancyIfLeaked()` agar `QueueTenancyBootstrapper` tidak membocorkan konteks tenant pasca `queue:retry`.
+    - Menambahkan 5 rute datar di `routes/central/operations.php` (`GET /queue-monitor`, `POST /queue-monitor/failed/retry-all`, `POST /queue-monitor/failed/{uuid}/retry`, `DELETE /queue-monitor/failed`, `DELETE /queue-monitor/failed/{uuid}`) berproteksi `permission:system.audit.view`.
+- **Perbaikan Konfigurasi Koneksi Queue Database (`config/queue.php`):** Menambatkan `connections.database.connection` ke Central DB (`env('DB_QUEUE_CONNECTION', env('DB_CONNECTION', 'sqlite'))`) agar penjadwalan ulang (`queue:retry`) dan dispatch job tenant selalu menulis ke tabel `jobs` Central DB, bukan database tenant.
+- **Menu Central, UI Queue Monitor & Tautan Dashboard (`database/seeders/CentralMenuSeeder.php`, `resources/js/types/queue.ts`, `resources/js/pages/central/queue-monitor/index.tsx`, `resources/js/pages/central/dashboard.tsx`):**
+    - Menambahkan menu **Monitor Antrean** (`/queue-monitor`, ikon `Clock`, `sort_num: 55`) secara idempoten di `CentralMenuSeeder` dan tautan cepat di `CentralDashboard`.
+    - Halaman `/queue-monitor` menampilkan 3 metrik `tabular-nums`, filter nama antrean & pencarian, tab **Job Gagal** & **Antrean Tertunda** (tabel desktop + kartu mobile), dialog **Stack Trace** (metadata payload tersanitasi, salin stack trace, retry langsung), dialog konfirmasi untuk **Retry Semua** / **Hapus** / **Kosongkan**, serta empty/loading/error/success state lengkap.
+- **Feature Tests (`tests/Feature/Central/CentralQueueMonitorTest.php`):** Menguji isolasi domain (`404` di subdomain tenant), proteksi `permission:system.audit.view` (`403` vs `200`), render Inertia & filter antrean/pencarian, retry tunggal & massal berbasis `queue:retry`, hapus/flush `failed_jobs`, pencatatan audit Central, serta idempotensi menu.
+
 ### 2026-12-12
 
 #### Ditambah — Langkah 18.1: Backend & UI Dashboard Eksekutif Central (`/dashboard` Konteks Central — Selesai Milestone 18)

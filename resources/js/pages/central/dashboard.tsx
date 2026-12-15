@@ -5,6 +5,7 @@ import {
     ArrowRight,
     Building2,
     CheckCircle2,
+    Clock,
     FileText,
     Layers,
     Users,
@@ -14,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import { usePermission } from '@/hooks/use-permission';
 import { dashboard } from '@/routes';
 import { index as aiQuotasIndexRoute } from '@/routes/central/ai-quotas';
+import { index as queueMonitorIndexRoute } from '@/routes/central/queue-monitor';
 import { index as centralUsersIndexRoute } from '@/routes/central/rbac/users';
 import { index as systemAuditIndexRoute } from '@/routes/central/system-audit';
 import { index as tenantsIndexRoute } from '@/routes/central/tenants';
@@ -592,6 +594,24 @@ export default function CentralDashboard({
                                                 aria-hidden="true"
                                             />
                                             Monitoring & Batas Kuota AI
+                                        </span>
+                                        <ArrowRight
+                                            className="size-3.5 text-muted-foreground"
+                                            aria-hidden="true"
+                                        />
+                                    </Link>
+                                )}
+                                {canViewAudit && (
+                                    <Link
+                                        href={queueMonitorIndexRoute.url()}
+                                        className="flex items-center justify-between rounded-md border border-border px-3 py-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/50"
+                                    >
+                                        <span className="inline-flex items-center gap-2">
+                                            <Clock
+                                                className="size-4 text-muted-foreground"
+                                                aria-hidden="true"
+                                            />
+                                            Monitor Antrean & Job Gagal
                                         </span>
                                         <ArrowRight
                                             className="size-3.5 text-muted-foreground"

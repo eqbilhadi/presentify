@@ -108,6 +108,14 @@ class CentralMenuSeeder extends Seeder
                 'route_name' => 'central.system-audit.index',
                 'url' => '/system-audit',
             ], [], $roles);
+
+            $this->seedMenuWithActions([
+                'sort_num' => 55,
+                'icon' => 'Clock',
+                'label_name' => 'Monitor Antrean',
+                'route_name' => 'central.queue-monitor.index',
+                'url' => '/queue-monitor',
+            ], [], $roles);
         });
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();
