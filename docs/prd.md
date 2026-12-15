@@ -2,7 +2,7 @@
 
 **Tech Stack:** Laravel 13, stancl/tenancy, spatie/laravel-permission, Inertia.js v3, React 19, shadcn/ui, Tailwind CSS v4, Wayfinder  
 **Target Pengguna:** Instansi Pemerintah, Sekolah/Kampus, Klinik/RS, Perusahaan Swasta, & Bisnis Berbasis Shift  
-**Status Dokumen:** Draft v1.2 (3-Layer Middleware Routing & Universal Spatie RBAC Locked)
+**Status Dokumen:** Draft v1.3 (Modular Multi-Dashboard & Restrukturisasi Sidebar Terintegrasi)
 
 ## 1. Ringkasan Eksekutif & Visi Produk
 
@@ -93,11 +93,28 @@ Modul RBAC bersifat **Universal** (berjalan di Central DB untuk pengelola SaaS m
 - **F4.5 Support Impersonation Ter-Audit:** Fasilitas bagi Superadmin SaaS untuk masuk sementara sebagai Admin Tenant via _One-Time SSO Token_ (`auth_sso_tokens`) guna membantu troubleshooting tanpa meminta kata sandi pengguna, dilengkapi banner penanda sesi dukungan dan pencatatan otomatis ke `sys_audit_trails`.
 - **F4.6 Paket Langganan & Pengumuman Global (Tahap Lanjut — `plans.manage`):** Pengelompokan tenant ke dalam paket/tier langganan (batas pegawai, kuota AI default, dan modul aktif) serta banner pengumuman pemeliharaan global.
 
-### Fase 5: Analitik Prediktif & Enterprise
+### Fase 5: Modular Multi-Dashboard & Restrukturisasi Navigasi Sidebar
 
-- **F5.1 Early Warning System (_Burnout_ & Kedisiplinan):** Analisis tren mingguan untuk mendeteksi perubahan pola mikro keterlambatan atau jam pulang tidak wajar.
-- **F5.2 AI Shift & Roster Optimizer:** Rekomendasi penyusunan jadwal shift otomatis berbasis histori ketidakhadiran musiman.
-- **F5.3 AI Briefing Pimpinan:** Ringkasan otomatis kondisi kehadiran per unit kerja dalam 2–3 kalimat melalui Laravel Scheduler/Queue.
+- **F5.1 Restrukturisasi Sidebar & Fondasi Visualisasi (`CentralMenuSeeder` & `TenantMenuSeeder`):** Mengelompokkan navigasi Admin SaaS secara tegas ke dalam 3 grup (**Pemantauan & Analitik**, **Operasional SaaS**, **Sistem & Akses**), menjadikan **Dashboard** sebagai *parent menu collapsible* dengan child menu terpisah per domain, menyingkat label sub-menu RBAC (*Menu*, *Pengguna*) agar bebas *truncation*, serta menyediakan komponen grafik standar (`recharts` + shadcn/ui Chart) yang adaptif terhadap tema *white-label*.
+- **F5.2 Modular Central SaaS Dashboards (5 Tipe):**
+    - *Ringkasan Eksekutif* (`/dashboard`): KPI makro, grafik pertumbuhan tenant, distribusi status, dan *Actionable Alerts*.
+    - *Operasional Tenant* (`/dashboard/tenants`): Status provisioning, pemetaan domain, adopsi fitur, distribusi user per tenant, dan *quick actions*.
+    - *Analitik & Kuota AI* (`/dashboard/ai-analytics`): Tren konsumsi token/request 30 hari, pecahan per fitur AI (*Command Bar, OCR, Fraud*), latensi driver, dan leaderboard tenant mendekati limit.
+    - *Keamanan & Audit* (`/dashboard/security-audit`): Volume aktivitas sensitif, tingkat keberhasilan OTP/SSO, adopsi 2FA/Passkey admin Central, dan feed audit interaktif.
+    - *Kesehatan Sistem & Antrean* (`/dashboard/system-health`): Throughput vs kegagalan job, backlog per jenis job, dan tabel *failed jobs* dengan aksi *retry/delete*.
+- **F5.3 Modular Tenant Operational Dashboards (5 Tipe):**
+    - *Kehadiran Harian* (`/dashboard`): Pantauan *real-time* hadir/terlambat/izin/alfa, grafik jam *check-in*, *live feed*, dan daftar belum absen.
+    - *Persetujuan & Pengajuan* (`/dashboard/approvals`): Antrean prioritas cuti (dengan status OCR), lembur, koreksi absensi, grafik SLA persetujuan, dan monitor delegasi aktif.
+    - *Integritas & Fraud* (`/dashboard/integrity-fraud`): Distribusi skor risiko AI, tren anomali lokasi, antrean review fraud, pelanggaran *device binding*, dan audit *manual override*.
+    - *Kiosk & Sinkronisasi Offline* (`/dashboard/kiosk-offline`): Status armada perangkat Kiosk, perbandingan metode absen (*Mobile vs Kiosk vs Offline*), aktivitas per lokasi, dan log *offline sync batch*.
+    - *Analitik Unit & Disiplin* (`/dashboard/unit-analytics`): Tren kehadiran multi-bulan, perbandingan disiplin antar-unit (`org_units`), beban lembur per unit, dan cakupan kebijakan (`att_policies`).
+- **F5.4 Granular Dashboard RBAC, AI Shortcut & Caching:** Pengaturan hak akses per sub-dashboard sesuai peran (termasuk scoping otomatis berdasarkan unit kerja untuk `verifier` dan data pribadi untuk `member`), tombol pintas *"Tanya AI"* menuju Command Bar pada tiap dashboard Tenant, serta *short-TTL caching* untuk menjaga responsivitas agregasi grafik.
+
+### Fase 6: Analitik Prediktif & Enterprise
+
+- **F6.1 Early Warning System (_Burnout_ & Kedisiplinan):** Analisis tren mingguan untuk mendeteksi perubahan pola mikro keterlambatan atau jam pulang tidak wajar.
+- **F6.2 AI Shift & Roster Optimizer:** Rekomendasi penyusunan jadwal shift otomatis berbasis histori ketidakhadiran musiman.
+- **F6.3 AI Briefing Pimpinan:** Ringkasan otomatis kondisi kehadiran per unit kerja dalam 2–3 kalimat melalui Laravel Scheduler/Queue.
 
 ## 5. Arsitektur Data Inti (Konseptual)
 
@@ -148,4 +165,5 @@ Modul RBAC bersifat **Universal** (berjalan di Central DB untuk pengelola SaaS m
 | **Fase 2 (Diferensiasi Lapangan)** | Minggu 5–7                      | Browser Liveness Detection, Anti-Fraud GPS/Device, PWA Offline Queue, Mode Kiosk                                                                              |
 | **Fase 3 (AI Praktis)**            | Minggu 8–10                     | Laravel Queue AI OCR Surat, AI Command Bar (`Cmd+K`), AI Fraud Scoring, Kuota AI Tenant                                                                       |
 | **Fase 4 (Admin SaaS Central)**    | Minggu 11–12                    | Manajemen Tenant & Provisioning (`/tenants`), Central Audit Log (`sys_audit_trails`), Dashboard Eksekutif Central, Queue Monitor, Support Impersonation       |
-| **Fase 5 (Enterprise)**            | Pasca-rilis (Data >= 1–2 bulan) | Early Warning Burnout, AI Roster Optimizer, AI Briefing Pimpinan                                                                                              |
+| **Fase 5 (Multi-Dashboard & UX)**  | Minggu 13–14                    | Restrukturisasi Sidebar Central & Tenant, Fondasi Chart UI, 5 Modular Central Dashboards, 5 Modular Tenant Dashboards, Granular RBAC & Caching                |
+| **Fase 6 (Enterprise)**            | Pasca-rilis (Data >= 1–2 bulan) | Early Warning Burnout, AI Roster Optimizer, AI Briefing Pimpinan                                                                                              |
