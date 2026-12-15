@@ -18,6 +18,15 @@ class CentralRolesAndPermissionsSeeder extends Seeder
         ['name' => 'system.audit.view', 'group' => 'Sistem'],
     ];
 
+    /** @var array<int, string> */
+    private const DASHBOARD_PERMISSIONS = [
+        'dashboard.executive.view',
+        'dashboard.tenants.view',
+        'dashboard.ai.view',
+        'dashboard.security.view',
+        'dashboard.health.view',
+    ];
+
     public function run(): void
     {
         app(PermissionRegistrar::class)->forgetCachedPermissions();
@@ -32,6 +41,15 @@ class CentralRolesAndPermissionsSeeder extends Seeder
             $permission = Permission::query()->updateOrCreate(
                 ['name' => $definition['name'], 'guard_name' => 'web'],
                 ['group' => $definition['group']],
+            );
+            $permissionIds[] = $permission->id;
+        }
+
+        foreach (self::DASHBOARD_PERMISSIONS as $permissionName) {
+            // Preserve menu-bound null group if CentralMenuSeeder already attached a MenuAction.
+            $permission = Permission::query()->firstOrCreate(
+                ['name' => $permissionName, 'guard_name' => 'web'],
+                ['group' => 'Dashboard'],
             );
             $permissionIds[] = $permission->id;
         }

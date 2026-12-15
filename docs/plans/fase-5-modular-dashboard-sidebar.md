@@ -46,7 +46,7 @@ Fokus: Memasang library grafik standar shadcn/ui dan merapikan hierarki navigasi
         - `dashboard-header.tsx` (judul sub-dashboard, *date range selector*, dan slot *quick action* / tombol *"Tanya AI"*).
     - **Verifikasi:** `npm run types:check`, `npm run check`, `npm run build`.
 
-- [ ] **Langkah 21.2 `[Backend Only]`: Restrukturisasi Sidebar Central (`CentralMenuSeeder` & Permissions)**
+- [x] **Langkah 21.2 `[Backend Only]`: Restrukturisasi Sidebar Central (`CentralMenuSeeder` & Permissions)**
     - Perbarui `database/seeders/CentralRolesAndPermissionsSeeder.php` untuk menambahkan izin granular dashboard (`dashboard.executive.view`, `dashboard.tenants.view`, `dashboard.ai.view`, `dashboard.security.view`, `dashboard.health.view`) dan sinkronkan ke `superadmin_saas`.
     - Perbarui `database/seeders/CentralMenuSeeder.php` dengan struktur grup baru:
         - Divider **Pemantauan & Analitik** → Parent `Dashboard` (*collapsible*) dengan 5 child: *Ringkasan Eksekutif*, *Operasional Tenant*, *Analitik & Kuota AI*, *Keamanan & Audit*, *Kesehatan Sistem*.

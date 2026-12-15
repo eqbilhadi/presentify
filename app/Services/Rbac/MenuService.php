@@ -209,7 +209,7 @@ class MenuService
     }
 
     /**
-     * Remove leading, trailing, or consecutive dividers so sidebar groups render cleanly.
+     * Remove empty-group (consecutive) and trailing dividers so sidebar group headers render cleanly.
      *
      * @param  array<int, array{
      *     id: string,
@@ -241,7 +241,13 @@ class MenuService
         $trimmed = [];
 
         foreach ($items as $item) {
-            if ($item['is_divider'] && ($trimmed === [] || $trimmed[array_key_last($trimmed)]['is_divider'])) {
+            if ($item['is_divider']) {
+                if ($trimmed !== [] && $trimmed[array_key_last($trimmed)]['is_divider']) {
+                    array_pop($trimmed);
+                }
+
+                $trimmed[] = $item;
+
                 continue;
             }
 
