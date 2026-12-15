@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Central\Dashboard\AiAnalyticsDashboardController;
 use App\Http\Controllers\Central\Dashboard\TenantOperationsDashboardController;
 use Illuminate\Support\Facades\Route;
 
@@ -12,4 +13,8 @@ Route::middleware(['auth', 'verified'])
         Route::get('/tenants', TenantOperationsDashboardController::class)
             ->middleware('permission:tenants.view')
             ->name('tenants');
+
+        Route::get('/ai-analytics', AiAnalyticsDashboardController::class)
+            ->middleware('permission:dashboard.ai.view')
+            ->name('ai-analytics');
     });

@@ -80,7 +80,7 @@ Fokus: Membangun 5 halaman dashboard khusus Admin SaaS Central dengan chart, wid
     - Feature test akses & struktur props Inertia.
     - **Verifikasi:** Full-Stack (Backend + Frontend).
 
-- [ ] **Langkah 22.3 `[Full-Stack]`: Dashboard Analitik & Kuota AI (`/dashboard/ai-analytics`)**
+- [x] **Langkah 22.3 `[Full-Stack]`: Dashboard Analitik & Kuota AI (`/dashboard/ai-analytics`)**
     - OOP Service `App\Services\Central\Dashboard\AiAnalyticsDashboardService`: agregasi `sys_ai_quotas` dan `sys_ai_usage_logs` (total request, total token, tenant >85% limit, jumlah error/rate-limit, tren harian 30 hari, pecahan per fitur _Command Bar / OCR / Fraud Scoring_, rata-rata latensi per driver, dan tabel _Top Consuming Tenants_).
     - Thin Controller `AiAnalyticsDashboardController` + route di `routes/central/dashboard.php`.
     - Frontend `resources/js/pages/central/dashboards/ai-analytics.tsx`: KPI cards, **AI Usage Multi-Line Chart**, **Feature Breakdown Pie/Bar Chart**, **Top Consuming Tenants Table** (dengan tombol _Adjust Quota_), dan **Recent AI Error Logs Table**.

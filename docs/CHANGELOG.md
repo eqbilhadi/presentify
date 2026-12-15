@@ -8,6 +8,17 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ### 2026-12-15
 
+#### Ditambah - Langkah 22.3: Dashboard Analitik & Kuota AI (`/dashboard/ai-analytics` - PRD F5.2)
+
+**Verifikasi (`[Full-Stack]`):** `php artisan test --parallel --processes=4` -> **273 passed (3435 assertions)** (`79.59 detik`); `./vendor/bin/phpstan analyse` (berkas Langkah 22.3: `AiAnalyticsDashboardService.php`, `AiAnalyticsDashboardController.php`) -> **0 error**; `npm run types:check` (`tsc --noEmit`) -> **0 error**; `npx vp check resources/js/pages/central/dashboards/ai-analytics.tsx` -> **0 warning/error**; `npm run build` (`vp build`) -> **2773 modul (0 error)**.
+
+- **OOP Service, Thin Controller & Route Central (`app/Services/Central/Dashboard/AiAnalyticsDashboardService.php`, `app/Http/Controllers/Central/Dashboard/AiAnalyticsDashboardController.php`, `routes/central/dashboard.php`):**
+    - `AiAnalyticsDashboardService` mengagregasi `sys_ai_quotas` dan `sys_ai_usage_logs` pada Central DB dengan filter rentang tanggal `?range=7d|14d|30d`: total request & token (prompt/completion), jumlah instansi `> 85%` kuota bulan berjalan, jumlah error & rate-limit, tren harian terisi penuh (7/14/30 hari), pecahan 4 fitur AI (_Command Bar_, _Draf Kebijakan_, _OCR Surat_, _Fraud Scoring_), rata-rata latensi per driver, 10 instansi dengan konsumsi token tertinggi, dan 20 log error/rate-limit terbaru.
+    - Menambahkan endpoint Central `GET /dashboard/ai-analytics` (`central.dashboard.ai-analytics`) berproteksi `permission:dashboard.ai.view` beserta regenerasi Wayfinder.
+- **UI Dashboard Analitik & Kuota AI (`resources/js/pages/central/dashboards/ai-analytics.tsx`):**
+    - Menampilkan `DashboardHeader` (selector rentang `7 Hari` / `14 Hari` / `30 Hari`, tombol _Segarkan_, tautan _Panel Kuota AI_), 4 `KpiCard` (`tabular-nums`), **AI Usage Multi-Line Chart** (dual Y-axis request/error vs token harian), **Feature Breakdown Bar Chart** + ringkasan **Rata-Rata Latensi per Driver**, **Top Consuming Tenants Table** dengan dialog fungsional **Adjust Quota** (`PATCH /ai-quotas/{tenant}` via Wayfinder, preset batas token, toggle aktif, opsi reset), serta **Recent AI Error Logs Table** (tabel desktop + kartu mobile).
+- **Feature Tests (`tests/Feature/Central/CentralAiAnalyticsDashboardTest.php`):** Menguji isolasi domain (`404` di subdomain tenant), redirect guest & proteksi `permission:dashboard.ai.view` (`403`), akurasi agregasi per fitur AI, latensi driver, top consuming tenants (`> 85%`), error logs, serta filter rentang tanggal (`30d` vs `7d`).
+
 #### Ditambah - Langkah 22.2: Dashboard Operasional Tenant (`/dashboard/tenants` - PRD F5.2)
 
 **Verifikasi (`[Full-Stack]`):** `php artisan test --parallel --processes=4` -> **271 passed (3361 assertions)** (`104.75 detik`); `./vendor/bin/phpstan analyse` (berkas Langkah 22.2: `TenantOperationsDashboardService.php`, `TenantOperationsDashboardController.php`) -> **0 error**; `npm run types:check` (`tsc --noEmit`) -> **0 error**; `npx vp check` (`tenant-operations.tsx`, `tenant-dialogs.tsx`) -> **0 warning/error**; `npm run build` (`vp build`) -> **2772 modul (0 error)**.
