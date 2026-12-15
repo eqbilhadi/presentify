@@ -167,9 +167,148 @@ it('renders executive metrics on Central /dashboard for Superadmin and isolates 
             ->component('central/dashboard')
             ->where('has_platform_access', false)
             ->where('metrics', null)
+            ->has('tenant_growth_series', 0)
+            ->has('tenant_status_distribution', 0)
+            ->has('actionable_alerts', 0)
             ->has('recent_tenants', 0)
             ->has('near_limit_tenants', 0)
             ->has('recent_audits', 0));
+});
+
+it('builds accurate weekly and monthly tenant growth time-series, 3-state status distribution, and prioritized actionable alerts', function () use (&$createdTenants): void {
+    $this->seed(CentralRolesAndPermissionsSeeder::class);
+    $this->seed(CentralMenuSeeder::class);
+
+    $superadmin = User::factory()->create(['name' => 'Superadmin Analitik']);
+    $superadmin->assignRole('superadmin_saas');
+    $memberUser = User::factory()->create(['name' => 'Admin Instansi A']);
+    app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+    // 1. Operational active tenant created 2 months ago with AI quota at 90% (>85% -> warning alert).
+    $slugActive = 'execact'.uniqid();
+    $tenantActive = Tenant::create([
+        'name' => 'Instansi Operasional',
+        'slug' => $slugActive,
+        'is_active' => true,
+    ]);
+    $tenantActive->domains()->create(['domain' => $slugActive]);
+    $createdTenants[] = $tenantActive;
+    DB::table('sys_tenants')
+        ->where('id', $tenantActive->id)
+        ->update(['created_at' => now()->subMonths(2)]);
+
+    TenantUser::create([
+        'tenant_id' => $tenantActive->id,
+        'user_id' => $memberUser->id,
+        'is_active' => true,
+    ]);
+
+    AiQuota::query()->create([
+        'tenant_id' => $tenantActive->id,
+        'period_month' => now()->format('Y-m'),
+        'monthly_token_limit' => 100000,
+        'tokens_used' => 90000,
+        'is_enabled' => true,
+    ]);
+
+    // 2. Onboarding active tenant with domain but 0 active users, AI quota at 82% (<=85% -> no AI alert, only onboarding warning).
+    $slugOnboarding = 'execonb'.uniqid();
+    $tenantOnboarding = Tenant::create([
+        'name' => 'Instansi Onboarding',
+        'slug' => $slugOnboarding,
+        'is_active' => true,
+    ]);
+    $tenantOnboarding->domains()->create(['domain' => $slugOnboarding]);
+    $createdTenants[] = $tenantOnboarding;
+
+    AiQuota::query()->create([
+        'tenant_id' => $tenantOnboarding->id,
+        'period_month' => now()->format('Y-m'),
+        'monthly_token_limit' => 100000,
+        'tokens_used' => 82000,
+        'is_enabled' => true,
+    ]);
+
+    // 3. Provisioning-broken tenant without domain (critical provisioning alert) & active -> counts as onboarding.
+    $slugBroken = 'execbrk'.uniqid();
+    $tenantBroken = Tenant::create([
+        'name' => 'Instansi Tanpa Domain',
+        'slug' => $slugBroken,
+        'is_active' => true,
+    ]);
+    $createdTenants[] = $tenantBroken;
+
+    // 4. Suspended tenant created 8 months ago (before 6-month window -> contributes to baseline cumulative count).
+    $slugSuspended = 'execsus'.uniqid();
+    $tenantSuspended = Tenant::create([
+        'name' => 'Instansi Suspended Lama',
+        'slug' => $slugSuspended,
+        'is_active' => false,
+    ]);
+    $tenantSuspended->domains()->create(['domain' => $slugSuspended]);
+    $createdTenants[] = $tenantSuspended;
+    DB::table('sys_tenants')
+        ->where('id', $tenantSuspended->id)
+        ->update(['created_at' => now()->subMonths(8)]);
+
+    // Failed job triggers failed_jobs alert.
+    DB::table('failed_jobs')->insert([
+        'uuid' => (string) Str::uuid(),
+        'connection' => 'database',
+        'queue' => 'ai',
+        'payload' => '{}',
+        'exception' => 'RuntimeException: Timeout',
+        'failed_at' => now(),
+    ]);
+
+    // Monthly range (default: 6 buckets).
+    $this->actingAs($superadmin)
+        ->get('http://presentify.test/dashboard')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('central/dashboard')
+            ->where('growth_range', 'monthly')
+            ->where('metrics.total_tenants', 4)
+            ->where('metrics.operational_tenants', 1)
+            ->where('metrics.onboarding_tenants', 2)
+            ->where('metrics.suspended_tenants', 1)
+            ->has('tenant_growth_series', 6)
+            ->where('tenant_growth_series.0.cumulative_tenants', 1)
+            ->where('tenant_growth_series.5.cumulative_tenants', 4)
+            ->where('tenant_growth_series.5.new_tenants', 2)
+            ->has('tenant_status_distribution', 3)
+            ->where('tenant_status_distribution.0.status', 'active')
+            ->where('tenant_status_distribution.0.count', 1)
+            ->where('tenant_status_distribution.0.percentage', 25)
+            ->where('tenant_status_distribution.1.status', 'onboarding')
+            ->where('tenant_status_distribution.1.count', 2)
+            ->where('tenant_status_distribution.1.percentage', 50)
+            ->where('tenant_status_distribution.2.status', 'suspended')
+            ->where('tenant_status_distribution.2.count', 1)
+            ->where('tenant_status_distribution.2.percentage', 25)
+            ->has('actionable_alerts', 4)
+            // Critical provisioning alert (no domain) is sorted first.
+            ->where('actionable_alerts.0.severity', 'critical')
+            ->where('actionable_alerts.0.category', 'provisioning')
+            ->where('actionable_alerts.0.action_target', 'tenants')
+            ->where('actionable_alerts', function ($alerts) use ($tenantActive, $tenantOnboarding): bool {
+                $ids = collect($alerts)->pluck('id')->all();
+
+                return in_array('failed-jobs-queue', $ids, true)
+                    && in_array("ai-quota-{$tenantActive->id}", $ids, true)
+                    && ! in_array("ai-quota-{$tenantOnboarding->id}", $ids, true)
+                    && in_array("provisioning-users-{$tenantOnboarding->id}", $ids, true);
+            }));
+
+    // Weekly range (?growth_range=weekly: 8 buckets).
+    $this->actingAs($superadmin)
+        ->get('http://presentify.test/dashboard?growth_range=weekly')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('growth_range', 'weekly')
+            ->has('tenant_growth_series', 8)
+            ->where('tenant_growth_series.7.cumulative_tenants', 4)
+            ->where('tenant_growth_series.7.new_tenants', 2));
 });
 
 it('keeps rendering the tenant dashboard component on tenant subdomains', function () use (&$createdTenants): void {

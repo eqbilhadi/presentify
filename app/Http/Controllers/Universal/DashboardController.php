@@ -25,10 +25,13 @@ class DashboardController extends Controller
 
         /** @var User $user */
         $user = $request->user();
+        $growthRange = is_string($request->query('growth_range'))
+            ? $request->query('growth_range')
+            : null;
 
         return Inertia::render(
             'central/dashboard',
-            $this->centralDashboardService->getExecutiveData($user),
+            $this->centralDashboardService->getExecutiveData($user, $growthRange),
         );
     }
 }

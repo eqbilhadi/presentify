@@ -67,7 +67,7 @@ Fokus: Memasang library grafik standar shadcn/ui dan merapikan hierarki navigasi
 
 Fokus: Membangun 5 halaman dashboard khusus Admin SaaS Central dengan chart, widget KPI, dan tabel operasional.
 
-- [ ] **Langkah 22.1 `[Full-Stack]`: Upgrade Executive Overview (`/dashboard` Konteks Central)**
+- [x] **Langkah 22.1 `[Full-Stack]`: Upgrade Executive Overview (`/dashboard` Konteks Central)**
     - Perluas `App\Services\Central\CentralDashboardService` dengan data time-series pertumbuhan tenant (mingguan/bulanan), distribusi status tenant (*Aktif, Onboarding, Suspended*), dan daftar *Actionable Alerts* (kuota AI >85%, *failed jobs*, *provisioning* bermasalah).
     - Perbarui `resources/js/pages/central/dashboard.tsx` menambahkan **Tenant Growth Area Chart**, **Tenant Status Donut Chart**, dan **Actionable Alerts Table** dengan tautan cepat Wayfinder.
     - Feature test akurasi payload time-series dan alert.

@@ -1,4 +1,4 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     Activity,
     AlertTriangle,
@@ -6,12 +6,37 @@ import {
     Building2,
     CheckCircle2,
     Clock,
-    FileText,
     Layers,
+    ShieldAlert,
     Users,
 } from 'lucide-react';
+import { useState } from 'react';
+import {
+    Area,
+    AreaChart,
+    CartesianGrid,
+    Cell,
+    Pie,
+    PieChart,
+    XAxis,
+    YAxis,
+} from 'recharts';
+import {
+    ChartCard,
+    DashboardHeader,
+    KpiCard,
+    type DashboardDateRangeOption,
+} from '@/components/dashboard';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+    type ChartConfig,
+    ChartContainer,
+    ChartLegend,
+    ChartLegendContent,
+    ChartTooltip,
+    ChartTooltipContent,
+} from '@/components/ui/chart';
 import { usePermission } from '@/hooks/use-permission';
 import { dashboard } from '@/routes';
 import { index as aiQuotasIndexRoute } from '@/routes/central/ai-quotas';
@@ -25,6 +50,8 @@ import type { Auth } from '@/types';
 type CentralDashboardMetrics = {
     total_tenants: number;
     active_tenants: number;
+    operational_tenants: number;
+    onboarding_tenants: number;
     suspended_tenants: number;
     total_users: number;
     active_mapped_users: number;
@@ -35,6 +62,33 @@ type CentralDashboardMetrics = {
     pending_jobs_count: number;
     failed_jobs_count: number;
     audit_today_count: number;
+};
+
+type TenantGrowthPoint = {
+    period: string;
+    label: string;
+    new_tenants: number;
+    cumulative_tenants: number;
+};
+
+type TenantStatusSlice = {
+    status: 'active' | 'onboarding' | 'suspended';
+    label: string;
+    count: number;
+    percentage: number;
+};
+
+type ActionableAlertRow = {
+    id: string;
+    severity: 'critical' | 'warning';
+    category: 'ai_quota' | 'failed_jobs' | 'provisioning';
+    category_label: string;
+    title: string;
+    description: string;
+    target_name: string;
+    metric_value: string;
+    action_target: 'ai_quotas' | 'queue_monitor' | 'tenants';
+    detected_at: string | null;
 };
 
 type RecentTenantRow = {
@@ -70,9 +124,13 @@ type RecentAuditRow = {
 type Props = {
     has_platform_access: boolean;
     period_month: string;
+    growth_range: 'monthly' | 'weekly';
     active_driver: string;
     base_domain: string;
     metrics: CentralDashboardMetrics | null;
+    tenant_growth_series: TenantGrowthPoint[];
+    tenant_status_distribution: TenantStatusSlice[];
+    actionable_alerts: ActionableAlertRow[];
     recent_tenants: RecentTenantRow[];
     near_limit_tenants: NearLimitTenantRow[];
     recent_audits: RecentAuditRow[];
@@ -84,6 +142,43 @@ const DRIVER_LABELS: Record<string, string> = {
     gemini: 'Google Gemini',
     openai_compatible: 'OpenAI-Compatible',
     mock: 'Mock Deterministik',
+};
+
+const GROWTH_RANGE_OPTIONS: ReadonlyArray<DashboardDateRangeOption> = [
+    { value: 'monthly', label: '6 Bulan Terakhir' },
+    { value: 'weekly', label: '8 Minggu Terakhir' },
+];
+
+const TENANT_GROWTH_CHART_CONFIG = {
+    cumulative_tenants: {
+        label: 'Total Instansi',
+        color: 'var(--chart-1)',
+    },
+    new_tenants: {
+        label: 'Instansi Baru',
+        color: 'var(--chart-2)',
+    },
+} satisfies ChartConfig;
+
+const TENANT_STATUS_CHART_CONFIG = {
+    active: {
+        label: 'Aktif',
+        color: 'var(--chart-2)',
+    },
+    onboarding: {
+        label: 'Onboarding',
+        color: 'var(--chart-4)',
+    },
+    suspended: {
+        label: 'Disuspend',
+        color: 'var(--chart-5)',
+    },
+} satisfies ChartConfig;
+
+const STATUS_FILL_MAP: Record<TenantStatusSlice['status'], string> = {
+    active: 'var(--color-active)',
+    onboarding: 'var(--color-onboarding)',
+    suspended: 'var(--color-suspended)',
 };
 
 function formatNumber(value: number): string {
@@ -133,9 +228,13 @@ function formatShortDateTime(iso: string): string {
 export default function CentralDashboard({
     has_platform_access: hasPlatformAccess,
     period_month: periodMonth,
+    growth_range: growthRange,
     active_driver: activeDriver,
     base_domain: baseDomain,
     metrics,
+    tenant_growth_series: tenantGrowthSeries,
+    tenant_status_distribution: tenantStatusDistribution,
+    actionable_alerts: actionableAlerts,
     recent_tenants: recentTenants,
     near_limit_tenants: nearLimitTenants,
     recent_audits: recentAudits,
@@ -143,9 +242,58 @@ export default function CentralDashboard({
     const { auth } = usePage<{ auth?: Auth }>().props;
     const { can } = usePermission();
 
+    const [isChangingGrowthRange, setIsChangingGrowthRange] = useState(false);
+    const [isRefreshing, setIsRefreshing] = useState(false);
+
     const canViewTenants = can('tenants.view');
     const canViewAudit = can('system.audit.view');
     const canViewUsers = can('users.view');
+
+    function handleGrowthRangeChange(nextRange: string): void {
+        if (nextRange === growthRange) {
+            return;
+        }
+
+        router.get(
+            dashboard.url({ query: { growth_range: nextRange } }),
+            {},
+            {
+                preserveState: true,
+                preserveScroll: true,
+                only: ['growth_range', 'tenant_growth_series'],
+                onStart: () => setIsChangingGrowthRange(true),
+                onFinish: () => setIsChangingGrowthRange(false),
+            },
+        );
+    }
+
+    function handleRefresh(): void {
+        router.reload({
+            onStart: () => setIsRefreshing(true),
+            onFinish: () => setIsRefreshing(false),
+        });
+    }
+
+    function resolveAlertAction(
+        alert: ActionableAlertRow,
+    ): { href: string; label: string } | null {
+        if (alert.action_target === 'ai_quotas' && canViewTenants) {
+            return { href: aiQuotasIndexRoute.url(), label: 'Atur Kuota' };
+        }
+
+        if (alert.action_target === 'queue_monitor' && canViewAudit) {
+            return {
+                href: queueMonitorIndexRoute.url(),
+                label: 'Buka Antrean',
+            };
+        }
+
+        if (alert.action_target === 'tenants' && canViewTenants) {
+            return { href: tenantsIndexRoute.url(), label: 'Kelola Tenant' };
+        }
+
+        return null;
+    }
 
     if (!hasPlatformAccess || !metrics) {
         return (
@@ -192,126 +340,526 @@ export default function CentralDashboard({
               )
             : 0;
 
+    const aiTone =
+        aiUsageRatio >= 100
+            ? 'danger'
+            : aiUsageRatio > 85
+              ? 'warning'
+              : 'default';
+
+    const criticalAlertsCount = actionableAlerts.filter(
+        (item) => item.severity === 'critical',
+    ).length;
+
+    const nonZeroStatusSlices = tenantStatusDistribution.filter(
+        (slice) => slice.count > 0,
+    );
+
     return (
         <>
-            <Head title="Dashboard Central" />
+            <Head title="Ringkasan Eksekutif Central" />
 
-            <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 sm:px-6">
-                <header className="flex flex-col gap-3 border-b pb-5 sm:flex-row sm:items-end sm:justify-between">
-                    <div className="space-y-1">
-                        <h1 className="text-2xl font-semibold tracking-tight">
-                            Dashboard Platform Central
-                        </h1>
-                        <p className="text-sm text-muted-foreground">
-                            Ringkasan operasional instansi, pemakaian kuota AI
-                            periode {formatMonthLabel(periodMonth)}, dan status
-                            antrean sistem.
-                        </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                        {canViewTenants && (
-                            <Button
-                                asChild
-                                size="sm"
-                                className="min-h-10 sm:min-h-9"
-                            >
-                                <Link href={tenantsIndexRoute.url()}>
-                                    <Building2
-                                        className="mr-1.5 size-4"
-                                        aria-hidden="true"
-                                    />
-                                    Kelola Instansi
-                                </Link>
-                            </Button>
-                        )}
-                        {canViewTenants && (
-                            <Button
-                                asChild
-                                variant="outline"
-                                size="sm"
-                                className="min-h-10 sm:min-h-9"
-                            >
-                                <Link href={aiQuotasIndexRoute.url()}>
-                                    <Activity
-                                        className="mr-1.5 size-4"
-                                        aria-hidden="true"
-                                    />
-                                    Kuota AI
-                                </Link>
-                            </Button>
-                        )}
-                    </div>
-                </header>
+            <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 py-6 sm:px-6">
+                <DashboardHeader
+                    title="Ringkasan Eksekutif Platform"
+                    description={`Pemantauan pertumbuhan instansi, pemakaian kuota AI periode ${formatMonthLabel(periodMonth)}, dan peringatan operasional Central.`}
+                    dateRange={growthRange}
+                    dateRangeOptions={GROWTH_RANGE_OPTIONS}
+                    onDateRangeChange={handleGrowthRangeChange}
+                    dateRangeLabel="Pilih rentang grafik pertumbuhan tenant"
+                    onRefresh={handleRefresh}
+                    isRefreshing={isRefreshing}
+                    actions={
+                        <>
+                            {canViewTenants ? (
+                                <Button
+                                    asChild
+                                    size="sm"
+                                    className="min-h-11 sm:min-h-9"
+                                >
+                                    <Link href={tenantsIndexRoute.url()}>
+                                        <Building2
+                                            className="mr-1.5 size-4"
+                                            aria-hidden="true"
+                                        />
+                                        Kelola Instansi
+                                    </Link>
+                                </Button>
+                            ) : null}
+                            {canViewTenants ? (
+                                <Button
+                                    asChild
+                                    variant="outline"
+                                    size="sm"
+                                    className="min-h-11 sm:min-h-9"
+                                >
+                                    <Link href={aiQuotasIndexRoute.url()}>
+                                        <Activity
+                                            className="mr-1.5 size-4"
+                                            aria-hidden="true"
+                                        />
+                                        Kuota AI
+                                    </Link>
+                                </Button>
+                            ) : null}
+                        </>
+                    }
+                />
 
                 <section
                     aria-label="Metrik Utama Platform"
-                    className="grid grid-cols-1 gap-3 tabular-nums sm:grid-cols-2 lg:grid-cols-4"
+                    className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
                 >
-                    <div className="rounded-lg border border-border bg-card p-4">
-                        <p className="text-xs text-muted-foreground">
-                            Instansi Aktif / Total
-                        </p>
-                        <p className="mt-1.5 text-2xl font-semibold tracking-tight text-foreground">
-                            {formatNumber(metrics.active_tenants)}{' '}
-                            <span className="text-base font-normal text-muted-foreground">
-                                / {formatNumber(metrics.total_tenants)}
-                            </span>
-                        </p>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                            {metrics.suspended_tenants > 0
-                                ? `${formatNumber(metrics.suspended_tenants)} instansi sedang disuspend`
-                                : 'Semua instansi berstatus aktif'}
-                        </p>
-                    </div>
+                    <KpiCard
+                        label="Instansi Aktif / Total"
+                        value={metrics.active_tenants}
+                        suffix={`/ ${formatNumber(metrics.total_tenants)}`}
+                        icon={Building2}
+                        href={
+                            canViewTenants ? tenantsIndexRoute.url() : undefined
+                        }
+                        description={
+                            metrics.onboarding_tenants > 0 ||
+                            metrics.suspended_tenants > 0
+                                ? `${formatNumber(metrics.onboarding_tenants)} onboarding, ${formatNumber(metrics.suspended_tenants)} disuspend`
+                                : 'Seluruh instansi operasional'
+                        }
+                    />
 
-                    <div className="rounded-lg border border-border bg-card p-4">
-                        <p className="text-xs text-muted-foreground">
-                            Pengguna Global
-                        </p>
-                        <p className="mt-1.5 text-2xl font-semibold tracking-tight text-foreground">
-                            {formatNumber(metrics.total_users)}
-                        </p>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                            {formatNumber(metrics.active_mapped_users)} pemetaan
-                            aktif ke instansi
-                        </p>
-                    </div>
+                    <KpiCard
+                        label="Pengguna Global"
+                        value={metrics.total_users}
+                        icon={Users}
+                        href={
+                            canViewUsers
+                                ? centralUsersIndexRoute.url()
+                                : undefined
+                        }
+                        description={`${formatNumber(metrics.active_mapped_users)} pemetaan aktif ke instansi`}
+                    />
 
-                    <div className="rounded-lg border border-border bg-card p-4">
-                        <p className="text-xs text-muted-foreground">
-                            Token AI Bulan Ini
-                        </p>
-                        <p className="mt-1.5 text-2xl font-semibold tracking-tight text-foreground">
-                            {formatNumber(metrics.ai_tokens_used_month)}
-                        </p>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                            {aiUsageRatio.toFixed(1)}% dari total batas{' '}
-                            {formatNumber(metrics.ai_tokens_limit_month)}
-                        </p>
-                    </div>
+                    <KpiCard
+                        label="Token AI Bulan Ini"
+                        value={metrics.ai_tokens_used_month}
+                        icon={Activity}
+                        tone={aiTone}
+                        href={
+                            canViewTenants
+                                ? aiQuotasIndexRoute.url()
+                                : undefined
+                        }
+                        description={`${aiUsageRatio.toFixed(1)}% dari batas ${formatNumber(metrics.ai_tokens_limit_month)}`}
+                    />
 
-                    <div className="rounded-lg border border-border bg-card p-4">
-                        <p className="text-xs text-muted-foreground">
-                            Antrean & Job Gagal
-                        </p>
-                        <p
-                            className={`mt-1.5 text-2xl font-semibold tracking-tight ${
-                                metrics.failed_jobs_count > 0
-                                    ? 'text-rose-700 dark:text-rose-400'
-                                    : 'text-foreground'
-                            }`}
+                    <KpiCard
+                        label="Antrean & Job Gagal"
+                        value={metrics.failed_jobs_count}
+                        suffix="gagal"
+                        icon={Clock}
+                        tone={
+                            metrics.failed_jobs_count > 0 ? 'danger' : 'default'
+                        }
+                        href={
+                            canViewAudit
+                                ? queueMonitorIndexRoute.url()
+                                : undefined
+                        }
+                        description={`${formatNumber(metrics.pending_jobs_count)} job menunggu di antrean`}
+                    />
+                </section>
+
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                    <ChartCard
+                        title="Bagaimana tren pertumbuhan instansi terdaftar?"
+                        description={
+                            growthRange === 'weekly'
+                                ? 'Jumlah instansi baru dan akumulasi total dalam 8 minggu terakhir.'
+                                : 'Jumlah instansi baru dan akumulasi total dalam 6 bulan terakhir.'
+                        }
+                        dateRange={growthRange}
+                        dateRangeOptions={GROWTH_RANGE_OPTIONS}
+                        onDateRangeChange={handleGrowthRangeChange}
+                        dateRangeLabel="Periode tren pertumbuhan tenant"
+                        isLoading={isChangingGrowthRange}
+                        loadingMessage="Memuat tren pertumbuhan instansi..."
+                        isEmpty={metrics.total_tenants === 0}
+                        emptyTitle="Belum ada data pertumbuhan instansi"
+                        emptyDescription="Daftarkan instansi pertama di Manajemen Tenant untuk mulai memantau tren pertumbuhan."
+                        emptyAction={
+                            canViewTenants ? (
+                                <Button asChild size="sm" variant="outline">
+                                    <Link href={tenantsIndexRoute.url()}>
+                                        Tambah Instansi
+                                    </Link>
+                                </Button>
+                            ) : undefined
+                        }
+                        className="lg:col-span-8"
+                    >
+                        <ChartContainer
+                            config={TENANT_GROWTH_CHART_CONFIG}
+                            className="h-[270px] w-full"
                         >
-                            {formatNumber(metrics.failed_jobs_count)}{' '}
-                            <span className="text-base font-normal text-muted-foreground">
-                                gagal
-                            </span>
-                        </p>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                            {formatNumber(metrics.pending_jobs_count)} job
-                            menunggu di antrean
-                        </p>
+                            <AreaChart
+                                data={tenantGrowthSeries}
+                                margin={{
+                                    left: 4,
+                                    right: 12,
+                                    top: 10,
+                                    bottom: 0,
+                                }}
+                            >
+                                <CartesianGrid
+                                    vertical={false}
+                                    strokeDasharray="3 3"
+                                />
+                                <XAxis
+                                    dataKey="label"
+                                    tickLine={false}
+                                    axisLine={false}
+                                    tickMargin={8}
+                                />
+                                <YAxis
+                                    allowDecimals={false}
+                                    tickLine={false}
+                                    axisLine={false}
+                                    width={36}
+                                />
+                                <ChartTooltip
+                                    content={
+                                        <ChartTooltipContent indicator="dot" />
+                                    }
+                                />
+                                <Area
+                                    dataKey="cumulative_tenants"
+                                    type="monotone"
+                                    fill="var(--color-cumulative_tenants)"
+                                    fillOpacity={0.14}
+                                    stroke="var(--color-cumulative_tenants)"
+                                    strokeWidth={2}
+                                />
+                                <Area
+                                    dataKey="new_tenants"
+                                    type="monotone"
+                                    fill="var(--color-new_tenants)"
+                                    fillOpacity={0.22}
+                                    stroke="var(--color-new_tenants)"
+                                    strokeWidth={2}
+                                />
+                                <ChartLegend content={<ChartLegendContent />} />
+                            </AreaChart>
+                        </ChartContainer>
+                    </ChartCard>
+
+                    <ChartCard
+                        title="Bagaimana komposisi status instansi?"
+                        description="Pecahan instansi operasional aktif, onboarding, dan disuspend."
+                        isEmpty={metrics.total_tenants === 0}
+                        emptyTitle="Belum ada instansi terdaftar"
+                        emptyDescription="Distribusi status akan tampil otomatis setelah instansi pertama dibuat."
+                        className="lg:col-span-4"
+                    >
+                        <div className="flex flex-col gap-4">
+                            <div className="relative">
+                                <ChartContainer
+                                    config={TENANT_STATUS_CHART_CONFIG}
+                                    className="mx-auto h-[200px] w-full max-w-[220px]"
+                                >
+                                    <PieChart>
+                                        <ChartTooltip
+                                            content={
+                                                <ChartTooltipContent
+                                                    hideLabel
+                                                    nameKey="status"
+                                                />
+                                            }
+                                        />
+                                        <Pie
+                                            data={nonZeroStatusSlices}
+                                            dataKey="count"
+                                            nameKey="status"
+                                            innerRadius={56}
+                                            outerRadius={82}
+                                            paddingAngle={2}
+                                            strokeWidth={1}
+                                        >
+                                            {nonZeroStatusSlices.map(
+                                                (slice) => (
+                                                    <Cell
+                                                        key={slice.status}
+                                                        fill={
+                                                            STATUS_FILL_MAP[
+                                                                slice.status
+                                                            ]
+                                                        }
+                                                    />
+                                                ),
+                                            )}
+                                        </Pie>
+                                    </PieChart>
+                                </ChartContainer>
+                                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center tabular-nums">
+                                    <span className="text-2xl font-semibold tracking-tight text-foreground">
+                                        {formatNumber(metrics.total_tenants)}
+                                    </span>
+                                    <span className="text-[11px] text-muted-foreground">
+                                        Total Instansi
+                                    </span>
+                                </div>
+                            </div>
+
+                            <dl className="space-y-2 border-t border-border/60 pt-3 text-xs tabular-nums">
+                                {tenantStatusDistribution.map((slice) => (
+                                    <div
+                                        key={slice.status}
+                                        className="flex items-center justify-between gap-2"
+                                    >
+                                        <dt className="flex items-center gap-2 text-muted-foreground">
+                                            <span
+                                                className="size-2.5 shrink-0 rounded-[2px]"
+                                                style={{
+                                                    backgroundColor:
+                                                        TENANT_STATUS_CHART_CONFIG[
+                                                            slice.status
+                                                        ].color,
+                                                }}
+                                                aria-hidden="true"
+                                            />
+                                            <span>{slice.label}</span>
+                                        </dt>
+                                        <dd className="font-medium text-foreground">
+                                            {formatNumber(slice.count)}{' '}
+                                            <span className="font-normal text-muted-foreground">
+                                                ({slice.percentage.toFixed(1)}%)
+                                            </span>
+                                        </dd>
+                                    </div>
+                                ))}
+                            </dl>
+                        </div>
+                    </ChartCard>
+                </div>
+
+                <section
+                    aria-label="Actionable Alerts Platform"
+                    className="rounded-lg border border-border bg-card"
+                >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3.5">
+                        <div className="flex items-start gap-2.5">
+                            <ShieldAlert
+                                className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                                aria-hidden="true"
+                            />
+                            <div>
+                                <h2 className="text-sm font-semibold text-foreground">
+                                    Peringatan Operasional (Actionable Alerts)
+                                </h2>
+                                <p className="text-xs text-muted-foreground">
+                                    Prioritas tindak lanjut untuk kuota AI di
+                                    atas 85%, job gagal di antrean, dan kendala
+                                    provisioning instansi.
+                                </p>
+                            </div>
+                        </div>
+
+                        {actionableAlerts.length > 0 ? (
+                            <div className="flex items-center gap-2 text-xs tabular-nums">
+                                <Badge
+                                    variant="outline"
+                                    className={
+                                        criticalAlertsCount > 0
+                                            ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                                            : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                    }
+                                >
+                                    {formatNumber(actionableAlerts.length)}{' '}
+                                    peringatan aktif
+                                </Badge>
+                            </div>
+                        ) : null}
                     </div>
+
+                    {actionableAlerts.length === 0 ? (
+                        <div className="flex items-center gap-2.5 px-4 py-6 text-xs text-muted-foreground">
+                            <CheckCircle2
+                                className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                                aria-hidden="true"
+                            />
+                            <span>
+                                Semua layanan dalam kondisi normal. Tidak ada
+                                instansi di atas 85% kuota AI, job gagal, maupun
+                                kendala provisioning.
+                            </span>
+                        </div>
+                    ) : (
+                        <>
+                            <div className="hidden overflow-x-auto md:block">
+                                <table className="w-full text-left text-xs tabular-nums">
+                                    <thead className="border-b border-border bg-muted/30 text-muted-foreground">
+                                        <tr>
+                                            <th className="px-4 py-2.5 font-medium">
+                                                Tingkat
+                                            </th>
+                                            <th className="px-4 py-2.5 font-medium">
+                                                Kategori
+                                            </th>
+                                            <th className="px-4 py-2.5 font-medium">
+                                                Masalah & Target
+                                            </th>
+                                            <th className="px-4 py-2.5 font-medium">
+                                                Metrik
+                                            </th>
+                                            <th className="px-4 py-2.5 text-right font-medium">
+                                                Tindakan
+                                            </th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-border">
+                                        {actionableAlerts.map((alert) => {
+                                            const action =
+                                                resolveAlertAction(alert);
+
+                                            return (
+                                                <tr
+                                                    key={alert.id}
+                                                    className="transition-colors hover:bg-muted/25"
+                                                >
+                                                    <td className="px-4 py-3 whitespace-nowrap">
+                                                        <Badge
+                                                            variant="outline"
+                                                            className={
+                                                                alert.severity ===
+                                                                'critical'
+                                                                    ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                                                                    : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                                            }
+                                                        >
+                                                            {alert.severity ===
+                                                            'critical'
+                                                                ? 'Kritis'
+                                                                : 'Peringatan'}
+                                                        </Badge>
+                                                    </td>
+                                                    <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
+                                                        {alert.category_label}
+                                                    </td>
+                                                    <td className="px-4 py-3">
+                                                        <p className="font-medium text-foreground">
+                                                            {alert.title}{' '}
+                                                            <span className="font-normal text-muted-foreground">
+                                                                (
+                                                                {
+                                                                    alert.target_name
+                                                                }
+                                                                )
+                                                            </span>
+                                                        </p>
+                                                        <p className="mt-0.5 text-muted-foreground">
+                                                            {alert.description}
+                                                        </p>
+                                                    </td>
+                                                    <td className="px-4 py-3 font-medium whitespace-nowrap text-foreground">
+                                                        {alert.metric_value}
+                                                    </td>
+                                                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                                                        {action ? (
+                                                            <Button
+                                                                asChild
+                                                                variant="outline"
+                                                                size="sm"
+                                                                className="h-8 text-xs"
+                                                            >
+                                                                <Link
+                                                                    href={
+                                                                        action.href
+                                                                    }
+                                                                >
+                                                                    {
+                                                                        action.label
+                                                                    }
+                                                                    <ArrowRight
+                                                                        className="ml-1 size-3.5"
+                                                                        aria-hidden="true"
+                                                                    />
+                                                                </Link>
+                                                            </Button>
+                                                        ) : (
+                                                            <span className="text-muted-foreground">
+                                                                Akses terbatas
+                                                            </span>
+                                                        )}
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <div className="divide-y divide-border md:hidden">
+                                {actionableAlerts.map((alert) => {
+                                    const action = resolveAlertAction(alert);
+
+                                    return (
+                                        <div
+                                            key={alert.id}
+                                            className="space-y-2 p-4 text-xs tabular-nums"
+                                        >
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <div className="flex items-center gap-2">
+                                                    <Badge
+                                                        variant="outline"
+                                                        className={
+                                                            alert.severity ===
+                                                            'critical'
+                                                                ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                                                                : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                                        }
+                                                    >
+                                                        {alert.severity ===
+                                                        'critical'
+                                                            ? 'Kritis'
+                                                            : 'Peringatan'}
+                                                    </Badge>
+                                                    <span className="text-muted-foreground">
+                                                        {alert.category_label}
+                                                    </span>
+                                                </div>
+                                                <span className="font-medium text-foreground">
+                                                    {alert.metric_value}
+                                                </span>
+                                            </div>
+                                            <div>
+                                                <p className="font-medium text-foreground">
+                                                    {alert.title} (
+                                                    {alert.target_name})
+                                                </p>
+                                                <p className="mt-0.5 text-muted-foreground">
+                                                    {alert.description}
+                                                </p>
+                                            </div>
+                                            {action ? (
+                                                <Button
+                                                    asChild
+                                                    variant="outline"
+                                                    size="sm"
+                                                    className="min-h-10 w-full text-xs"
+                                                >
+                                                    <Link href={action.href}>
+                                                        {action.label}
+                                                        <ArrowRight
+                                                            className="ml-1 size-3.5"
+                                                            aria-hidden="true"
+                                                        />
+                                                    </Link>
+                                                </Button>
+                                            ) : null}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </>
+                    )}
                 </section>
 
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -327,7 +875,7 @@ export default function CentralDashboard({
                                         Central DB.
                                     </p>
                                 </div>
-                                {canViewTenants && (
+                                {canViewTenants ? (
                                     <Button
                                         asChild
                                         variant="ghost"
@@ -342,7 +890,7 @@ export default function CentralDashboard({
                                             />
                                         </Link>
                                     </Button>
-                                )}
+                                ) : null}
                             </div>
 
                             {recentTenants.length === 0 ? (
@@ -409,7 +957,7 @@ export default function CentralDashboard({
                                         {formatMonthLabel(periodMonth)}.
                                     </p>
                                 </div>
-                                {canViewTenants && (
+                                {canViewTenants ? (
                                     <Button
                                         asChild
                                         variant="ghost"
@@ -424,7 +972,7 @@ export default function CentralDashboard({
                                             />
                                         </Link>
                                     </Button>
-                                )}
+                                ) : null}
                             </div>
 
                             {nearLimitTenants.length === 0 ? (
@@ -560,105 +1108,7 @@ export default function CentralDashboard({
                             </dl>
                         </section>
 
-                        <section className="rounded-lg border border-border bg-card p-4">
-                            <h2 className="text-sm font-semibold text-foreground">
-                                Navigasi Cepat Central
-                            </h2>
-                            <div className="mt-3 grid grid-cols-1 gap-2">
-                                {canViewTenants && (
-                                    <Link
-                                        href={tenantsIndexRoute.url()}
-                                        className="flex items-center justify-between rounded-md border border-border px-3 py-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/50"
-                                    >
-                                        <span className="inline-flex items-center gap-2">
-                                            <Building2
-                                                className="size-4 text-muted-foreground"
-                                                aria-hidden="true"
-                                            />
-                                            Manajemen Tenant & Provisioning
-                                        </span>
-                                        <ArrowRight
-                                            className="size-3.5 text-muted-foreground"
-                                            aria-hidden="true"
-                                        />
-                                    </Link>
-                                )}
-                                {canViewTenants && (
-                                    <Link
-                                        href={aiQuotasIndexRoute.url()}
-                                        className="flex items-center justify-between rounded-md border border-border px-3 py-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/50"
-                                    >
-                                        <span className="inline-flex items-center gap-2">
-                                            <Activity
-                                                className="size-4 text-muted-foreground"
-                                                aria-hidden="true"
-                                            />
-                                            Monitoring & Batas Kuota AI
-                                        </span>
-                                        <ArrowRight
-                                            className="size-3.5 text-muted-foreground"
-                                            aria-hidden="true"
-                                        />
-                                    </Link>
-                                )}
-                                {canViewAudit && (
-                                    <Link
-                                        href={queueMonitorIndexRoute.url()}
-                                        className="flex items-center justify-between rounded-md border border-border px-3 py-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/50"
-                                    >
-                                        <span className="inline-flex items-center gap-2">
-                                            <Clock
-                                                className="size-4 text-muted-foreground"
-                                                aria-hidden="true"
-                                            />
-                                            Monitor Antrean & Job Gagal
-                                        </span>
-                                        <ArrowRight
-                                            className="size-3.5 text-muted-foreground"
-                                            aria-hidden="true"
-                                        />
-                                    </Link>
-                                )}
-                                {canViewAudit && (
-                                    <Link
-                                        href={systemAuditIndexRoute.url()}
-                                        className="flex items-center justify-between rounded-md border border-border px-3 py-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/50"
-                                    >
-                                        <span className="inline-flex items-center gap-2">
-                                            <FileText
-                                                className="size-4 text-muted-foreground"
-                                                aria-hidden="true"
-                                            />
-                                            Audit Sistem Central
-                                        </span>
-                                        <ArrowRight
-                                            className="size-3.5 text-muted-foreground"
-                                            aria-hidden="true"
-                                        />
-                                    </Link>
-                                )}
-                                {canViewUsers && (
-                                    <Link
-                                        href={centralUsersIndexRoute.url()}
-                                        className="flex items-center justify-between rounded-md border border-border px-3 py-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/50"
-                                    >
-                                        <span className="inline-flex items-center gap-2">
-                                            <Users
-                                                className="size-4 text-muted-foreground"
-                                                aria-hidden="true"
-                                            />
-                                            Manajemen Pengguna Central
-                                        </span>
-                                        <ArrowRight
-                                            className="size-3.5 text-muted-foreground"
-                                            aria-hidden="true"
-                                        />
-                                    </Link>
-                                )}
-                            </div>
-                        </section>
-
-                        {canViewAudit && (
+                        {canViewAudit ? (
                             <section className="rounded-lg border border-border bg-card">
                                 <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
                                     <h2 className="text-sm font-semibold text-foreground">
@@ -709,7 +1159,7 @@ export default function CentralDashboard({
                                     </div>
                                 )}
                             </section>
-                        )}
+                        ) : null}
                     </div>
                 </div>
             </div>
@@ -720,7 +1170,7 @@ export default function CentralDashboard({
 CentralDashboard.layout = {
     breadcrumbs: [
         {
-            title: 'Dashboard Central',
+            title: 'Ringkasan Eksekutif',
             href: dashboard(),
         },
     ],

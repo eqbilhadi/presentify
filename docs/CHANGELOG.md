@@ -8,6 +8,21 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ### 2026-12-15
 
+#### Ditambah - Langkah 22.1: Upgrade Executive Overview (`/dashboard` Konteks Central - PRD F5.2)
+
+**Verifikasi (`[Full-Stack]`):** `php artisan test --parallel --processes=4` -> **269 passed (3282 assertions)** (`102.70 detik`); `./vendor/bin/phpstan analyse` (berkas Langkah 22.1: `CentralDashboardService.php`, `DashboardController.php`) -> **0 error**; `npm run types:check` (`tsc --noEmit`) -> **0 error**; `npx vp check resources/js/pages/central/dashboard.tsx` -> **0 warning/error**; `npm run build` (`vp build`) -> **2770 modul (0 error)**.
+
+- **Perluasan `CentralDashboardService` & `DashboardController` (`app/Services/Central/CentralDashboardService.php`, `app/Http/Controllers/Universal/DashboardController.php`):**
+    - Menambahkan dukungan query `?growth_range=monthly|weekly` untuk menghasilkan `tenant_growth_series` (6 bulan terakhir atau 8 minggu terakhir) lengkap dengan jumlah instansi baru per periode dan akumulasi kumulatif dari baseline historis.
+    - Menambahkan `tenant_status_distribution` yang memecah seluruh instansi menjadi 3 kategori eksklusif (*Aktif* operasional, *Onboarding* tanpa domain/akun aktif, dan *Disuspend*) beserta persentasenya.
+    - Menambahkan `actionable_alerts` terprioritas (`critical` lalu `warning`) yang mendeteksi pemakaian kuota AI `> 85%`, keberadaan `failed_jobs` di antrean Central, serta kendala provisioning (domain belum terpasang / instansi aktif tanpa pengguna) dengan target aksi terpetakan (`ai_quotas`, `queue_monitor`, `tenants`).
+    - Memperluas `hasPlatformAccess()` agar turut mengenali izin `dashboard.executive.view`.
+- **Upgrade UI Executive Overview (`resources/js/pages/central/dashboard.tsx`):**
+    - Mengadopsi `DashboardHeader` (selector rentang grafik mingguan/bulanan via Inertia partial reload, tombol *Segarkan*, quick action Wayfinder) dan 4 `KpiCard` (`tabular-nums`, tautan kontekstual sesuai izin).
+    - Menambahkan **Tenant Growth Area Chart** dan **Tenant Status Donut Chart** berbasis `recharts` + `ChartCard` + variabel CSS `--chart-1` s.d. `--chart-5` lengkap dengan *loading* dan *empty state*.
+    - Menambahkan **Actionable Alerts Table** (tabel desktop + kartu mobile responsif) dengan lencana tingkat keparahan dan tombol tindakan cepat Wayfinder (`/ai-quotas`, `/queue-monitor`, `/tenants`) yang menghormati izin aktif pengguna.
+- **Feature Tests (`tests/Feature/Central/CentralDashboardTest.php`):** Menambahkan verifikasi akurasi seri waktu bulanan & mingguan (termasuk baseline kumulatif), distribusi 3 status tenant, prioritas dan cakupan 3 kategori *Actionable Alerts*, serta keamanan fallback non-admin.
+
 #### Ditambah - Langkah 21.3: Restrukturisasi Sidebar Tenant (`TenantMenuSeeder` & Permissions - Selesai Milestone 21)
 
 **Verifikasi (`[Backend Only]`):** `php artisan test --parallel --processes=4` -> **268 passed (3205 assertions)** (`101.32 detik`); `./vendor/bin/phpstan analyse` (berkas Langkah 21.3: `TenantRolesAndPermissionsSeeder.php`, `TenantMenuSeeder.php`) -> **0 error**.
