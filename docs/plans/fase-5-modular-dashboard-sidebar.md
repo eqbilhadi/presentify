@@ -87,7 +87,7 @@ Fokus: Membangun 5 halaman dashboard khusus Admin SaaS Central dengan chart, wid
     - Feature test agregasi metrik per fitur AI dan filter rentang tanggal.
     - **Verifikasi:** Full-Stack (Backend + Frontend).
 
-- [ ] **Langkah 22.4 `[Full-Stack]`: Dashboard Keamanan & Audit (`/dashboard/security-audit`)**
+- [x] **Langkah 22.4 `[Full-Stack]`: Dashboard Keamanan & Audit (`/dashboard/security-audit`)**
     - OOP Service `App\Services\Central\Dashboard\SecurityAuditDashboardService`: agregasi `sys_audit_trails` (aksi sensitif 24 jam & volume harian per tipe aksi), metrik `auth_otp_tokens` (tingkat keberhasilan OTP), `auth_sso_tokens` (pertukaran sesi SSO), dan adopsi 2FA/`passkeys` pada akun admin Central.
     - Thin Controller `SecurityAuditDashboardController` + route (`permission:system.audit.view`).
     - Frontend `resources/js/pages/central/dashboards/security-audit.tsx`: KPI cards, **Audit Activity Volume Bar Chart**, **Auth Failures Trend Line Chart**, **Central Audit Trail Feed**, dan **Admin Security Posture Table**.

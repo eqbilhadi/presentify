@@ -6,6 +6,19 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ## [Unreleased] - Fase 5: Modular Multi-Dashboard & Restrukturisasi Sidebar
 
+### 2026-12-16
+
+#### Ditambah - Langkah 22.4: Dashboard Keamanan & Audit (`/dashboard/security-audit` - PRD F5.2)
+
+**Verifikasi (`[Full-Stack]`):** `php artisan test --parallel --processes=4` -> **275 passed (3515 assertions)** (`97.97 detik`); `./vendor/bin/phpstan analyse` (berkas Langkah 22.4: `SecurityAuditDashboardService.php`, `SecurityAuditDashboardController.php`) -> **0 error**; `npm run types:check` (`tsc --noEmit`) -> **0 error**; `npx vp check resources/js/pages/central/dashboards/security-audit.tsx` -> **0 warning/error**; `npm run build` (`vp build`) -> **2774 modul (0 error)**.
+
+- **OOP Service, Thin Controller & Route Central (`app/Services/Central/Dashboard/SecurityAuditDashboardService.php`, `app/Http/Controllers/Central/Dashboard/SecurityAuditDashboardController.php`, `routes/central/dashboard.php`):**
+    - `SecurityAuditDashboardService` mengagregasi data keamanan Central DB dengan filter rentang `?range=7d|14d|30d`: jumlah aksi sensitif 24 jam & volume harian `sys_audit_trails` per kategori (_Tenant & Kuota_, _Keamanan & RBAC_, _Antrean Job_), tingkat keberhasilan & kedaluwarsa `auth_otp_tokens`, pertukaran sesi & sesi dukungan `auth_sso_tokens`, serta postur adopsi 2FA TOTP & `passkeys` seluruh akun ber-role Central (mengurutkan akun _Belum Terlindungi_ di posisi teratas).
+    - Menambahkan endpoint Central `GET /dashboard/security-audit` (`central.dashboard.security-audit`) berproteksi `permission:system.audit.view` beserta regenerasi Wayfinder.
+- **UI Dashboard Keamanan & Audit (`resources/js/pages/central/dashboards/security-audit.tsx`):**
+    - Menampilkan `DashboardHeader` (selector rentang `7/14/30 Hari`, tombol _Segarkan_, tautan _Log Audit Lengkap_), 4 `KpiCard` (`tabular-nums`), **Audit Activity Volume Bar Chart** (stacked bar per kategori), **Auth Failures Trend Line Chart** (OTP/SSO kedaluwarsa vs OTP berhasil), **Admin Security Posture Table** (status 2FA, jumlah Passkey, postur _2FA + Passkey_ / _Parsial_ / _Belum Terlindungi_), serta **Central Audit Trail Feed** dengan filter kategori interaktif (tabel desktop + kartu mobile).
+- **Feature Tests (`tests/Feature/Central/CentralSecurityAuditDashboardTest.php`):** Menguji isolasi domain (`404` di subdomain tenant), redirect guest & proteksi `permission:system.audit.view` (`403`), akurasi metrik audit/OTP/SSO/2FA/Passkey (hanya menghitung akun ber-role Central, bukan user biasa), pengurutan prioritas postur, dan filter rentang tanggal (`14d` vs `7d`).
+
 ### 2026-12-15
 
 #### Ditambah - Langkah 22.3: Dashboard Analitik & Kuota AI (`/dashboard/ai-analytics` - PRD F5.2)
