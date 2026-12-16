@@ -8,6 +8,17 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ### 2026-12-16
 
+#### Ditambah - Langkah 22.5: Dashboard Kesehatan Sistem & Antrean (`/dashboard/system-health` - Selesai Milestone 22)
+
+**Verifikasi (`[Full-Stack]`):** `php artisan test --parallel --processes=4` -> **277 passed (3583 assertions)** (`96.80 detik`); `./vendor/bin/phpstan analyse` (berkas Langkah 22.5: `SystemHealthDashboardService.php`, `SystemHealthDashboardController.php`) -> **0 error**; `npm run types:check` (`tsc --noEmit`) -> **0 error**; `npx vp check resources/js/pages/central/dashboards/system-health.tsx` -> **0 warning/error**; `npm run build` (`vp build`) -> **2775 modul (0 error)**.
+
+- **OOP Service, Thin Controller & Route Central (`app/Services/Central/Dashboard/SystemHealthDashboardService.php`, `app/Http/Controllers/Central/Dashboard/SystemHealthDashboardController.php`, `routes/central/dashboard.php`):**
+    - `SystemHealthDashboardService` mengagregasi `jobs`, `failed_jobs`, dan job asinkron AI (`sys_ai_usage_logs`) murni di Central DB dengan filter `?range=24h|7d`: jumlah antrean tertunda/sedang diproses, job gagal 24 jam vs total, jumlah antrean aktif, job AI selesai 24 jam, driver AI/queue/cache aktif, seri **Throughput vs Failures** (24 bucket per jam atau 7 bucket harian), backlog per kelas job (seperti `ProcessLeaveDocumentOcrJob` & `AnalyzeAttendanceFraudJob`), ringkasan per nama antrean, serta hingga 25 daftar job gagal dengan resolusi nama instansi.
+    - Menambahkan endpoint Central `GET /dashboard/system-health` (`central.dashboard.system-health`) berproteksi `permission:system.audit.view` beserta regenerasi Wayfinder.
+- **UI Dashboard Kesehatan Sistem (`resources/js/pages/central/dashboards/system-health.tsx`):**
+    - Menampilkan `DashboardHeader` (selector rentang `24 Jam` / `7 Hari`, tombol _Segarkan_, tautan _Monitor Antrean Penuh_), 4 `KpiCard` (`tabular-nums`), **Job Throughput vs Failures Area Chart**, **Queue Backlog Bar Chart** per kelas job + footer ringkasan per antrean, serta **Failed Jobs Monitor Table** (tabel desktop + kartu mobile) dengan tombol **Retry Semua**, dialog **Detail Stack Trace** (termasuk salin trace), serta tombol cepat **Retry** dan **Hapus** yang terhubung ke endpoint ter-audit `/queue-monitor/failed/*`.
+- **Feature Tests (`tests/Feature/Central/CentralSystemHealthDashboardTest.php`):** Menguji isolasi domain (`404` di subdomain tenant), redirect guest & proteksi `permission:system.audit.view` (`403`), akurasi agregasi backlog per kelas job, pemisahan job gagal 24 jam vs historis, seri waktu `24h` & `7d`, serta aksi retry ter-audit yang mengarahkan kembali ke `/dashboard/system-health` dan mencatat `queue.job_retried` di `sys_audit_trails`.
+
 #### Ditambah - Langkah 22.4: Dashboard Keamanan & Audit (`/dashboard/security-audit` - PRD F5.2)
 
 **Verifikasi (`[Full-Stack]`):** `php artisan test --parallel --processes=4` -> **275 passed (3515 assertions)** (`97.97 detik`); `./vendor/bin/phpstan analyse` (berkas Langkah 22.4: `SecurityAuditDashboardService.php`, `SecurityAuditDashboardController.php`) -> **0 error**; `npm run types:check` (`tsc --noEmit`) -> **0 error**; `npx vp check resources/js/pages/central/dashboards/security-audit.tsx` -> **0 warning/error**; `npm run build` (`vp build`) -> **2774 modul (0 error)**.

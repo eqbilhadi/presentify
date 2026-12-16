@@ -94,7 +94,7 @@ Fokus: Membangun 5 halaman dashboard khusus Admin SaaS Central dengan chart, wid
     - Feature test akurasi metrik 2FA/Passkey dan isolasi akses.
     - **Verifikasi:** Full-Stack (Backend + Frontend).
 
-- [ ] **Langkah 22.5 `[Full-Stack]`: Dashboard Kesehatan Sistem & Antrean (`/dashboard/system-health`)**
+- [x] **Langkah 22.5 `[Full-Stack]`: Dashboard Kesehatan Sistem & Antrean (`/dashboard/system-health`)**
     - OOP Service `App\Services\Central\Dashboard\SystemHealthDashboardService`: agregasi `jobs` dan `failed_jobs` (pending, failed 24 jam, backlog per tipe job seperti `ProcessLeaveDocumentOcrJob` & `AnalyzeAttendanceFraudJob`, driver AI aktif, serta daftar job gagal dengan tombol cepat _Retry_ / _Delete_).
     - Thin Controller `SystemHealthDashboardController` + route (`permission:system.audit.view`).
     - Frontend `resources/js/pages/central/dashboards/system-health.tsx`: KPI cards, **Job Throughput vs Failures Area Chart**, **Queue Backlog Bar Chart**, dan **Failed Jobs Monitor Table**.
