@@ -6,6 +6,35 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ## [Unreleased] - Fase 5: Modular Multi-Dashboard & Restrukturisasi Sidebar
 
+### 2026-12-28
+
+#### Ditambah - Langkah 23.2: Dashboard Persetujuan & Pengajuan (`/dashboard/approvals` - PRD F5.3)
+
+**Verifikasi (`[Full-Stack]`):** `php artisan test --parallel --processes=4` -> **284 passed (3777 assertions)** (`122.79 detik`); `./vendor/bin/phpstan analyse --level=7` (berkas Langkah 23.2: `ApprovalsDashboardService.php`, `ApprovalsDashboardController.php`, `ApprovalInboxController.php`) -> **0 error**; `./vendor/bin/pint --test` (5 berkas PHP Langkah 23.2) -> **passed**; `npm run types:check` (`tsc --noEmit`) -> **0 error**; `npx vp check resources/js/pages/tenant/dashboards/approvals.tsx` -> **0 warning/error**; `npm run build` (`vp build` + Wayfinder) -> **2776 modul (0 error)**.
+
+- **OOP Service, Thin Controller & Route Tenant 1-Level (`app/Services/Tenant/Dashboard/ApprovalsDashboardService.php`, `app/Http/Controllers/Tenant/Dashboard/ApprovalsDashboardController.php`, `routes/tenant/dashboard.php`, `app/Http/Controllers/Tenant/Workflow/ApprovalInboxController.php`):**
+    - `ApprovalsDashboardService` mengagregasi `wf_approvals`, `att_leave_requests` (termasuk status OCR & deteksi `date_mismatch`), `att_overtime_requests`, `att_correction_requests`, dan `org_delegations` dengan filter `?range=7d|14d|30d`, `?request_type=all|leave|overtime|correction`, serta `?delegation_scope=all|mine`.
+    - Menghormati cakupan peran (`all` untuk `admin_tenant`/`superadmin_saas`/`leave.approve_all_units`, `unit` untuk `verifier` sesuai unit dipimpin, unit sendiri + turunan, dan delegasi aktif), menghitung rata-rata *approval turnaround time* (SLA dalam jam) dan tren SLA harian, volume harian lintas 3 jenis pengajuan, antrean prioritas terlama menunggu (`waiting_hours` + flag `> 24 jam`), serta monitor delegasi aktif diurutkan dari waktu berakhir tercepat.
+    - Menambahkan rute datar `GET /dashboard/approvals` (`tenant.dashboard.approvals`) berproteksi `permission:dashboard.approvals.view` di `routes/tenant/dashboard.php` serta regenerasi Wayfinder (`resources/js/routes/tenant/dashboard/index.ts`).
+    - Memperbarui `ApprovalInboxController::decide()` agar mengarahkan kembali ke `tenant.dashboard.approvals` saat aksi cepat dikirim dari halaman dashboard persetujuan.
+- **UI Dashboard Persetujuan & Pengajuan (`resources/js/pages/tenant/dashboards/approvals.tsx`):**
+    - Menampilkan `DashboardHeader` (selector rentang `7/14/30 Hari`, *Segarkan*, *"Tanya AI"*, tautan Wayfinder *Kotak Persetujuan* & *Pelaksana Tugas*), 4 `KpiCard` (`tabular-nums`), **Request Volume Stacked Bar Chart**, **Approval SLA Line Chart**, **Priority Approval Inbox Table** (filter jenis, lencana OCR & delegasi, quick **Setujui** & dialog **Tolak** wajib alasan minimal 3 karakter), serta **Active Delegation Monitor Table** (filter *Semua Cakupan* / *Terkait Saya*, desktop table + kartu mobile).
+- **Feature Tests (`tests/Feature/Tenant/TenantApprovalsDashboardTest.php`):** 3 test (89 assertions) menguji isolasi domain (`404` di Central), proteksi `dashboard.approvals.view` (`403` untuk `member` & `kiosk`), akurasi penghitungan SLA (`avg_sla_hours`), seri volume, peringatan OCR, penyaringan delegasi aktif (`all` vs `mine`, mengecualikan expired/upcoming/revoked), scoping `verifier`, dan aksi cepat Setujui yang redirect kembali ke `/dashboard/approvals`.
+
+#### Ditambah - Langkah 23.1: Dashboard Kehadiran Harian (`/dashboard` Konteks Tenant - PRD F5.3)
+
+**Verifikasi (`[Full-Stack]`):** `php artisan test --parallel --processes=4` -> **281 passed (3687 assertions)** (`94.66 detik`); `./vendor/bin/phpstan analyse --level=7` (berkas Langkah 23.1: `DailyAttendanceDashboardService.php`, `DashboardController.php`) -> **0 error**; `./vendor/bin/pint --test` (3 berkas PHP Langkah 23.1) -> **passed**; `npm run types:check` (`tsc --noEmit`) -> **0 error**; `npx vp check resources/js/pages/dashboard.tsx` -> **0 warning/error**; `npm run build` (`vp build` + Wayfinder) -> **2774 modul (0 error)**.
+
+- **OOP Service & Integrasi Universal Dashboard Controller (`app/Services/Tenant/Dashboard/DailyAttendanceDashboardService.php`, `app/Http/Controllers/Universal/DashboardController.php`):**
+    - `DailyAttendanceDashboardService` mengagregasi data real-time dari `att_attendances`, `org_members`, `org_units`, `org_delegations`, `att_leave_requests`, dan zona waktu kebijakan default `att_policies` dengan dukungan parameter `?date=YYYY-MM-DD`.
+    - Menerapkan scoping ketat berbasis peran: `all` (`superadmin_saas`, `admin_tenant`, atau `leave.approve_all_units`), `unit` (`verifier` dibatasi pada unit sendiri beserta keturunan aktif dan delegasi aktif dari `DelegationService::getAuthorizedUnitIdsForMember()`), `self` (`member` hanya melihat status hari ini dan riwayat 7 hari pribadi tanpa feed organisasi), serta `none` (pengguna tanpa `dashboard.daily.view` seperti `kiosk`).
+    - Menyediakan seri distribusi jam check-in (`06:00`–`18:00` yang diperluas dinamis bila ada presensi di luar rentang), distribusi 4 status kehadiran, 20 aktivitas terbaru *Live Check-In Feed* (termasuk flag `is_offline_sync`), dan daftar *Belum Hadir Hari Ini*.
+- **UI Dashboard Kehadiran Harian (`resources/js/pages/dashboard.tsx`):**
+    - Mengganti halaman starter placeholder dengan `DashboardHeader` (filter tanggal, tombol *Hari Ini*, *Segarkan*, pintasan *"Tanya AI"* terhubung ke `openAiCommandBar`, dan CTA *Catat Presensi* via Wayfinder), mengikuti terminologi dinamis tenant (`tenancy.terminology`).
+    - Mode organisasi/unit menampilkan 4 `KpiCard` (`tabular-nums`), **Hourly Check-In Stacked Bar Chart**, **Attendance Status Donut Chart** (`--chart-1` s.d. `--chart-5`), **Live Check-In Feed Table** (desktop + kartu mobile), dan daftar **Belum Hadir Hari Ini**.
+    - Mode `self` menampilkan kartu status hari ini, tombol cepat *Catat Presensi* / *Ajukan Izin & Cuti*, dan riwayat 7 hari pribadi (desktop + mobile). Mode `none` menampilkan pesan akses terbatas yang jujur.
+- **Feature Tests (`tests/Feature/Tenant/TenantDailyAttendanceDashboardTest.php`):** 4 test (104 assertions) menguji agregasi penuh `admin_tenant`, scoping hierarki unit + delegasi aktif `verifier` tanpa kebocoran unit saudara, isolasi data pribadi `member`, dan penolakan payload bagi akun tanpa `dashboard.daily.view` (`kiosk`).
+
 ### 2026-12-16
 
 #### Ditambah - Langkah 22.5: Dashboard Kesehatan Sistem & Antrean (`/dashboard/system-health` - Selesai Milestone 22)

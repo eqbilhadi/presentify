@@ -86,6 +86,12 @@ class ApprovalInboxController extends Controller
                 : "Langkah \"{$decided->step_name}\" ditolak.",
         ]);
 
+        $referer = $request->headers->get('referer');
+
+        if (is_string($referer) && str_contains($referer, '/dashboard/approvals')) {
+            return to_route('tenant.dashboard.approvals');
+        }
+
         return to_route('tenant.approvals.index');
     }
 }

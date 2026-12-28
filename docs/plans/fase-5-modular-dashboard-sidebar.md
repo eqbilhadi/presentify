@@ -107,13 +107,13 @@ Fokus: Membangun 5 halaman dashboard khusus Admin SaaS Central dengan chart, wid
 
 Fokus: Membangun 5 halaman dashboard operasional di domain Tenant yang terintegrasi dengan AI Command Bar dan scoping unit kerja.
 
-- [ ] **Langkah 23.1 `[Full-Stack]`: Dashboard Kehadiran Harian (`/dashboard` Konteks Tenant)**
+- [x] **Langkah 23.1 `[Full-Stack]`: Dashboard Kehadiran Harian (`/dashboard` Konteks Tenant)**
     - OOP Service `App\Services\Tenant\Dashboard\DailyAttendanceDashboardService`: metrik real-time hari ini dari `att_attendances`, `org_members`, dan `att_leave_requests` (Hadir, Terlambat, Izin/Cuti, Belum Hadir), distribusi jam _check-in_ per jam, _Live Check-In Feed_, dan daftar _Not Yet Checked-In_ (otomatis terfilter sesuai cakupan unit untuk `verifier` dan profil sendiri untuk `member`).
     - Perbarui `DashboardController` (konteks Tenant) dan `resources/js/pages/dashboard.tsx`: KPI cards, **Hourly Check-In Bar Chart**, **Attendance Status Donut Chart**, **Live Check-In Feed Table**, dan tombol pintas _"Tanya AI"_.
     - Feature test scoping data per role (`admin_tenant` vs `verifier` vs `member`).
     - **Verifikasi:** Full-Stack (Backend + Frontend).
 
-- [ ] **Langkah 23.2 `[Full-Stack]`: Dashboard Persetujuan & Pengajuan (`/dashboard/approvals`)**
+- [x] **Langkah 23.2 `[Full-Stack]`: Dashboard Persetujuan & Pengajuan (`/dashboard/approvals`)**
     - OOP Service `App\Services\Tenant\Dashboard\ApprovalsDashboardService`: agregasi `wf_approvals`, `att_leave_requests` (termasuk status OCR), `att_overtime_requests`, `att_correction_requests`, dan `org_delegations` (volume per jenis pengajuan, rata-rata _approval turnaround time_, antrean prioritas terlama, dan daftar delegasi aktif).
     - Thin Controller `ApprovalsDashboardController` + route di `routes/tenant/dashboard.php`.
     - Frontend `resources/js/pages/tenant/dashboards/approvals.tsx`: KPI cards, **Request Volume Stacked Bar Chart**, **Approval SLA Line Chart**, **Priority Approval Inbox Table** (quick _Approve/Reject_), dan **Active Delegation Monitor Table**.
