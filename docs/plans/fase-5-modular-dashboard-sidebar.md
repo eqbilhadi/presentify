@@ -127,14 +127,14 @@ Fokus: Membangun 5 halaman dashboard operasional di domain Tenant yang terintegr
     - Feature test akses khusus auditor/admin dan akurasi agregasi skor risiko.
     - **Verifikasi:** Full-Stack (Backend + Frontend).
 
-- [ ] **Langkah 23.4 `[Full-Stack]`: Dashboard Kiosk & Sinkronisasi Offline (`/dashboard/kiosk-offline`)**
+- [x] **Langkah 23.4 `[Full-Stack]`: Dashboard Kiosk & Sinkronisasi Offline (`/dashboard/kiosk-offline`)**
     - OOP Service `App\Services\Tenant\Dashboard\KioskOfflineDashboardService`: agregasi `kiosk_devices`, `kiosk_pairing_codes`, perbandingan metode absen (_Mobile vs Kiosk QR vs Offline Sync_), aktivitas scan per lokasi Kiosk, dan log _offline sync batch_ 24 jam terakhir.
     - Thin Controller `KioskOfflineDashboardController` + route di `routes/tenant/dashboard.php`.
     - Frontend `resources/js/pages/tenant/dashboards/kiosk-offline.tsx`: KPI cards, **Check-In Method Pie Chart**, **Kiosk Activity Horizontal Bar Chart**, **Kiosk Fleet Status Table**, dan **Offline Sync Log Table**.
     - Feature test akurasi pemecahan metode absen dan status perangkat kiosk.
     - **Verifikasi:** Full-Stack (Backend + Frontend).
 
-- [ ] **Langkah 23.5 `[Full-Stack]`: Dashboard Analitik Unit & Disiplin (`/dashboard/unit-analytics`)**
+- [x] **Langkah 23.5 `[Full-Stack]`: Dashboard Analitik Unit & Disiplin (`/dashboard/unit-analytics`)**
     - OOP Service `App\Services\Tenant\Dashboard\UnitAnalyticsDashboardService`: agregasi kehadiran & keterlambatan multi-bulan, perbandingan disiplin per `org_units`, distribusi jam lembur disetujui per unit, serta ringkasan cakupan kebijakan `att_policies`.
     - Thin Controller `UnitAnalyticsDashboardController` + route di `routes/tenant/dashboard.php`.
     - Frontend `resources/js/pages/tenant/dashboards/unit-analytics.tsx`: KPI cards, **Attendance & Punctuality Multi-Line Chart**, **Discipline Comparison Grouped Bar Chart**, **Overtime Hours Bar Chart**, dan **Unit Performance Summary Table** dengan tombol ekspor laporan PDF/CSV.
