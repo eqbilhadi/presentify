@@ -163,16 +163,19 @@ class ApprovalsDashboardService
         $canApproveAllUnits = $actorMember instanceof Member
             && $this->approvalExecutionService->memberCanApproveAllUnits($actorMember, $user);
 
+        $appTimezone = is_string(config('app.timezone')) && config('app.timezone') !== ''
+            ? config('app.timezone')
+            : 'UTC';
         $windowStart = $now->subDays($days - 1)->startOfDay();
-        $windowStartUtc = $windowStart->setTimezone('UTC');
-        $windowEndUtc = $now->endOfDay()->setTimezone('UTC');
+        $windowStartDb = $windowStart->setTimezone($appTimezone);
+        $windowEndDb = $now->endOfDay()->setTimezone($appTimezone);
 
         $leaveRequests = LeaveRequest::query()
-            ->where(static function ($query) use ($windowStartUtc, $windowEndUtc): void {
-                $query->whereBetween('submitted_at', [$windowStartUtc, $windowEndUtc])
-                    ->orWhere(static function ($fallback) use ($windowStartUtc, $windowEndUtc): void {
+            ->where(static function ($query) use ($windowStartDb, $windowEndDb): void {
+                $query->whereBetween('submitted_at', [$windowStartDb, $windowEndDb])
+                    ->orWhere(static function ($fallback) use ($windowStartDb, $windowEndDb): void {
                         $fallback->whereNull('submitted_at')
-                            ->whereBetween('created_at', [$windowStartUtc, $windowEndUtc]);
+                            ->whereBetween('created_at', [$windowStartDb, $windowEndDb]);
                     });
             })
             ->where('status', '!=', LeaveRequest::STATUS_DRAFT)
@@ -185,11 +188,11 @@ class ApprovalsDashboardService
             ->get(['id', 'unit_id', 'status', 'submitted_at', 'created_at', 'attachment_path', 'ocr_payload']);
 
         $overtimeRequests = OvertimeRequest::query()
-            ->where(static function ($query) use ($windowStartUtc, $windowEndUtc): void {
-                $query->whereBetween('submitted_at', [$windowStartUtc, $windowEndUtc])
-                    ->orWhere(static function ($fallback) use ($windowStartUtc, $windowEndUtc): void {
+            ->where(static function ($query) use ($windowStartDb, $windowEndDb): void {
+                $query->whereBetween('submitted_at', [$windowStartDb, $windowEndDb])
+                    ->orWhere(static function ($fallback) use ($windowStartDb, $windowEndDb): void {
                         $fallback->whereNull('submitted_at')
-                            ->whereBetween('created_at', [$windowStartUtc, $windowEndUtc]);
+                            ->whereBetween('created_at', [$windowStartDb, $windowEndDb]);
                     });
             })
             ->where('status', '!=', OvertimeRequest::STATUS_DRAFT)
@@ -202,11 +205,11 @@ class ApprovalsDashboardService
             ->get(['id', 'unit_id', 'status', 'submitted_at', 'created_at']);
 
         $correctionRequests = AttendanceCorrectionRequest::query()
-            ->where(static function ($query) use ($windowStartUtc, $windowEndUtc): void {
-                $query->whereBetween('submitted_at', [$windowStartUtc, $windowEndUtc])
-                    ->orWhere(static function ($fallback) use ($windowStartUtc, $windowEndUtc): void {
+            ->where(static function ($query) use ($windowStartDb, $windowEndDb): void {
+                $query->whereBetween('submitted_at', [$windowStartDb, $windowEndDb])
+                    ->orWhere(static function ($fallback) use ($windowStartDb, $windowEndDb): void {
                         $fallback->whereNull('submitted_at')
-                            ->whereBetween('created_at', [$windowStartUtc, $windowEndUtc]);
+                            ->whereBetween('created_at', [$windowStartDb, $windowEndDb]);
                     });
             })
             ->where('status', '!=', AttendanceCorrectionRequest::STATUS_DRAFT)
@@ -237,7 +240,7 @@ class ApprovalsDashboardService
             ->whereIn('status', [Approval::STATUS_APPROVED, Approval::STATUS_REJECTED])
             ->whereIn('approvable_type', self::TRACKED_APPROVABLE_TYPES)
             ->whereNotNull('acted_at')
-            ->whereBetween('acted_at', [$windowStartUtc, $windowEndUtc])
+            ->whereBetween('acted_at', [$windowStartDb, $windowEndDb])
             ->with(['approvable'])
             ->get();
 

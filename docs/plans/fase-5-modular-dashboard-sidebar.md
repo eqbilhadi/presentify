@@ -120,7 +120,7 @@ Fokus: Membangun 5 halaman dashboard operasional di domain Tenant yang terintegr
     - Feature test penghitungan SLA dan filter delegasi aktif.
     - **Verifikasi:** Full-Stack (Backend + Frontend).
 
-- [ ] **Langkah 23.3 `[Full-Stack]`: Dashboard Integritas & Fraud (`/dashboard/integrity-fraud`)**
+- [x] **Langkah 23.3 `[Full-Stack]`: Dashboard Integritas & Fraud (`/dashboard/integrity-fraud`)**
     - OOP Service `App\Services\Tenant\Dashboard\IntegrityFraudDashboardService`: agregasi `att_fraud_assessments` (distribusi skor risiko Low/Medium/High/Critical & antrean belum di-review), `att_location_anomalies` (tren 30 hari), `org_member_devices` (reset perangkat), dan jumlah _manual override_.
     - Thin Controller `IntegrityFraudDashboardController` + route di `routes/tenant/dashboard.php`.
     - Frontend `resources/js/pages/tenant/dashboards/integrity-fraud.tsx`: KPI cards, **Fraud Risk Donut Chart**, **Location Anomaly Trend Line Chart**, **Fraud Assessment Review Queue** (terhubung ke `fraud-assessment-dialog.tsx`), dan **Top Repeat Offenders Table**.
