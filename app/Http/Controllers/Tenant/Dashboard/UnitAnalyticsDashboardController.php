@@ -26,6 +26,7 @@ class UnitAnalyticsDashboardController extends Controller
         $monthsWindow = is_numeric($rawMonths) ? (int) $rawMonths : null;
         $rawUnitId = $request->query('unit_id');
         $unitId = is_numeric($rawUnitId) ? (int) $rawUnitId : null;
+        $forceRefresh = $request->boolean('refresh');
 
         return Inertia::render(
             'tenant/dashboards/unit-analytics',
@@ -34,6 +35,7 @@ class UnitAnalyticsDashboardController extends Controller
                 rawMonth: $month,
                 rawMonthsWindow: $monthsWindow,
                 rawUnitId: $unitId,
+                forceRefresh: $forceRefresh,
             ),
         );
     }

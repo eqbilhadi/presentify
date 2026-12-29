@@ -147,7 +147,7 @@ Fokus: Membangun 5 halaman dashboard operasional di domain Tenant yang terintegr
 
 Fokus: Menjaga performa query grafik tetap cepat saat jumlah tenant dan log presensi membesar.
 
-- [ ] **Langkah 24.1 `[Full-Stack]`: Short-TTL Caching, Query Indexing & Polish Akhir**
+- [x] **Langkah 24.1 `[Full-Stack]`: Short-TTL Caching, Query Indexing & Polish Akhir**
     - Terapkan _cache_ ber-TTL pendek (60–300 detik, tenant-aware cache key) pada agregasi grafik berat (seperti tren 30 hari AI usage dan tren kehadiran multi-bulan) dengan tombol manual **Refresh Data**.
     - Evaluasi kebutuhan indeks komposit pada kolom tanggal/status (`att_attendances`, `sys_ai_usage_logs`, `sys_audit_trails`) via migrasi jika diperlukan.
     - Uji menyeluruh responsivitas mobile/desktop serta _dark mode_ / _white-label theme_ (`use-tenant-theme.ts`).

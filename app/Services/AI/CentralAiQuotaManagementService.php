@@ -10,6 +10,8 @@ use App\Models\CentralAuditTrail;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Central\CentralAuditTrailService;
+use App\Services\Central\Dashboard\AiAnalyticsDashboardService;
+use App\Services\Dashboard\DashboardCacheService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -33,6 +35,7 @@ class CentralAiQuotaManagementService
 
     public function __construct(
         private readonly CentralAuditTrailService $auditTrailService,
+        private readonly DashboardCacheService $dashboardCacheService,
     ) {}
 
     public function normalizePeriodMonth(?string $periodMonth = null): string
@@ -489,6 +492,8 @@ class CentralAiQuotaManagementService
             ],
             tenantId: $tenantKey,
         );
+
+        $this->dashboardCacheService->invalidate(AiAnalyticsDashboardService::CACHE_SECTION, 'central');
 
         return $updatedQuota;
     }

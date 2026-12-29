@@ -9,6 +9,8 @@ use App\Http\Requests\Tenant\Attendance\ReviewFraudAssessmentRequest;
 use App\Models\AttendanceFraudAssessment;
 use App\Models\User;
 use App\Services\AI\AttendanceFraudScoringService;
+use App\Services\Dashboard\DashboardCacheService;
+use App\Services\Tenant\Dashboard\IntegrityFraudDashboardService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -18,6 +20,7 @@ class FraudAssessmentController extends Controller
 {
     public function __construct(
         private readonly AttendanceFraudScoringService $fraudScoringService,
+        private readonly DashboardCacheService $dashboardCacheService,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -47,6 +50,8 @@ class FraudAssessmentController extends Controller
             reviewNotes: $validated['review_notes'] ?? null,
             actorUser: $actor,
         );
+
+        $this->dashboardCacheService->invalidate(IntegrityFraudDashboardService::CACHE_SECTION);
 
         if ($request->wantsJson() && ! $request->header('X-Inertia')) {
             return response()->json([

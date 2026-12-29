@@ -8,6 +8,23 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ### 2026-12-28
 
+#### Ditambah - Langkah 24.1: Short-TTL Caching, Query Indexing & Polish Akhir (Selesai Milestone 24 & Fase 5)
+
+**Verifikasi (`[Full-Stack]`):** `php artisan test --parallel --processes=4` -> **294 passed (4045 assertions)** (`132.25 detik`); `./vendor/bin/phpstan analyse --level=7` (13 berkas PHP Langkah 24.1) -> **0 error**; `./vendor/bin/pint --test` (17 berkas PHP Langkah 24.1) -> **passed**; `npm run types:check` (`tsc --noEmit`) -> **0 error**; `npx vp check` (berkas TSX Langkah 24.1) -> **0 warning/error**; `npm run build` (`vp build` + Wayfinder) -> **2779 modul (0 error)**.
+
+- **Short-TTL Tenant-Aware Caching & Versioned Invalidation (`app/Services/Dashboard/DashboardCacheService.php`, `config/cache.php`):**
+    - Membuat `DashboardCacheService` dengan cache key berisolasi konteks (`dashboard:{central|tenant:<id>}:{section}:v{version}:{hash}`), rentang TTL 60–300 detik (`TTL_SHORT=60`, `TTL_MEDIUM=120`, `TTL_ANALYTICS=180`, `TTL_MULTI_MONTH=300`), bypass eksplisit `forceRefresh` (`?refresh=1`), dan invalidasi berbasis versi lintas driver cache.
+    - Menerapkan short-TTL caching pada 5 service agregasi berat beserta parameter `?refresh=1` di controller terkait: `AiAnalyticsDashboardService` (180 dtk), `SecurityAuditDashboardService` (180 dtk), `UnitAnalyticsDashboardService` (300 dtk), `IntegrityFraudDashboardService` (120 dtk), dan `KioskOfflineDashboardService` (120 dtk).
+    - Menambahkan invalidasi otomatis saat mutasi pada `CentralAiQuotaManagementService::updateTenantQuota()` (`central.ai_analytics`) dan `FraudAssessmentController::review()` (`tenant.integrity_fraud`).
+    - Menambatkan `connection` dan `lock_connection` store `database` di `config/cache.php` ke koneksi Central DB (`env('DB_CONNECTION', 'sqlite')`) agar tidak keliru menyasar database tenant.
+- **Evaluasi & Migrasi Indeks Komposit (`database/migrations/2026_12_28_000001_add_dashboard_indexes_to_sys_ai_usage_logs_table.php`, `database/migrations/tenant/2026_12_28_000001_add_dashboard_indexes_to_att_attendances_table.php`):**
+    - Central `sys_ai_usage_logs`: menambahkan indeks komposit `['created_at', 'status']` dan `['feature', 'created_at']` untuk tren 30 hari & log error lintas tenant (`sys_audit_trails` sudah memiliki `['tenant_id', 'created_at']` dan `['action', 'created_at']`).
+    - Tenant `att_attendances`: menambahkan indeks komposit `['is_offline_sync', 'updated_at']` (log sinkronisasi offline 24 jam) dan `['unit_id', 'attendance_date', 'status']` (agregasi tren multi-bulan per unit).
+- **Polish UI Manual Refresh Data, Responsivitas & Tema (`resources/js/components/dashboard/dashboard-header.tsx`, `resources/js/components/ui/chart.tsx`, 5 halaman dashboard ter-cache):**
+    - Menstandarkan tombol manual **Refresh Data** (`refreshLabel = 'Refresh Data'`) di `DashboardHeader` dan menghubungkan `handleRefresh` pada 5 dashboard ter-cache (`ai-analytics.tsx`, `security-audit.tsx`, `integrity-fraud.tsx`, `kiosk-offline.tsx`, `unit-analytics.tsx`) agar mengirim `?refresh=1` guna menyegarkan cache secara eksplisit tanpa menumpuk riwayat browser (`replace: true`).
+    - Menambahkan `min-w-0` pada `ChartContainer` guna mencegah overflow horizontal Recharts pada layar mobile sempit serta memverifikasi kompatibilitas variabel CSS `--chart-1..5` (light/dark mode) pada `use-tenant-theme.ts`.
+- **Feature Tests (`tests/Feature/Dashboard/DashboardCachingAndIndexTest.php`):** 4 test (50 assertions) menguji isolasi cache key Central vs Tenant A vs Tenant B + invalidasi berversi, cache hit & bypass `?refresh=1` pada Central AI Analytics dan Tenant Unit Analytics, serta keberadaan 4 indeks komposit baru di `sys_ai_usage_logs` dan tenant `att_attendances`.
+
 #### Ditambah - Langkah 23.4 & 23.5: Dashboard Kiosk & Sinkronisasi Offline (`/dashboard/kiosk-offline`) & Analitik Unit & Disiplin (`/dashboard/unit-analytics` - Selesai Milestone 23)
 
 **Verifikasi (`[Full-Stack]`):** `php artisan test --parallel --processes=4` -> **290 passed (3995 assertions)** (`268.47 detik`); `./vendor/bin/phpstan analyse --level=7` (4 berkas service/controller Langkah 23.4 & 23.5) -> **0 error**; `./vendor/bin/pint --test` (7 berkas PHP Langkah 23.4 & 23.5) -> **passed**; `npm run types:check` (`tsc --noEmit`) -> **0 error**; `npx vp check` (`kiosk-offline.tsx`, `unit-analytics.tsx`) -> **0 warning/error**; `npm run build` (`vp build` + Wayfinder) -> **2779 modul (0 error)**.

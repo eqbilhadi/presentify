@@ -10,12 +10,15 @@ use App\Models\SsoToken;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Central\CentralAuditTrailService;
+use App\Services\Dashboard\DashboardCacheService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 class SecurityAuditDashboardService
 {
+    public const CACHE_SECTION = 'central.security_audit';
+
     public const RANGE_7D = '7d';
 
     public const RANGE_14D = '14d';
@@ -61,6 +64,10 @@ class SecurityAuditDashboardService
         11 => 'Nov',
         12 => 'Des',
     ];
+
+    public function __construct(
+        private readonly DashboardCacheService $dashboardCacheService,
+    ) {}
 
     /**
      * @return '7d'|'14d'|'30d'
@@ -139,10 +146,87 @@ class SecurityAuditDashboardService
      *     }>,
      * }
      */
-    public function getDashboardData(?string $range = null): array
+    public function getDashboardData(?string $range = null, bool $forceRefresh = false): array
+    {
+        $normalizedRange = $this->normalizeRange($range);
+
+        return $this->dashboardCacheService->remember(
+            section: self::CACHE_SECTION,
+            params: ['range' => $normalizedRange],
+            ttlSeconds: DashboardCacheService::TTL_ANALYTICS,
+            resolver: fn (): array => $this->computeDashboardData($normalizedRange),
+            forceRefresh: $forceRefresh,
+            contextOverride: 'central',
+        );
+    }
+
+    /**
+     * @param  '7d'|'14d'|'30d'  $normalizedRange
+     * @return array{
+     *     range: '7d'|'14d'|'30d',
+     *     metrics: array{
+     *         sensitive_actions_24h: int,
+     *         audit_events_in_range: int,
+     *         impersonation_sessions_in_range: int,
+     *         otp_total: int,
+     *         otp_verified: int,
+     *         otp_expired_unused: int,
+     *         otp_success_rate_percent: float|null,
+     *         sso_total: int,
+     *         sso_exchanged: int,
+     *         sso_expired_unused: int,
+     *         sso_impersonation_count: int,
+     *         central_admins_total: int,
+     *         admins_with_2fa: int,
+     *         admins_with_passkeys: int,
+     *         admins_with_mfa: int,
+     *         mfa_adoption_percent: float,
+     *     },
+     *     audit_volume_series: array<int, array{
+     *         date: string,
+     *         label: string,
+     *         tenant_ops: int,
+     *         security_rbac: int,
+     *         queue_ops: int,
+     *         total: int,
+     *     }>,
+     *     auth_failures_series: array<int, array{
+     *         date: string,
+     *         label: string,
+     *         otp_expired: int,
+     *         sso_expired: int,
+     *         otp_verified: int,
+     *         sso_exchanged: int,
+     *     }>,
+     *     recent_audits: array<int, array{
+     *         id: int,
+     *         actor_name: string,
+     *         actor_email: string|null,
+     *         action: string,
+     *         action_label: string,
+     *         category: 'tenant'|'security'|'queue',
+     *         tenant_name: string|null,
+     *         summary: string|null,
+     *         ip_address: string|null,
+     *         created_at: string,
+     *     }>,
+     *     admin_security_posture: array<int, array{
+     *         user_id: int,
+     *         name: string,
+     *         email: string,
+     *         roles: array<int, string>,
+     *         has_2fa: bool,
+     *         two_factor_confirmed_at: string|null,
+     *         passkeys_count: int,
+     *         last_passkey_used_at: string|null,
+     *         posture_status: 'strong'|'partial'|'at_risk',
+     *         posture_label: string,
+     *     }>,
+     * }
+     */
+    private function computeDashboardData(string $normalizedRange): array
     {
         $now = CarbonImmutable::now();
-        $normalizedRange = $this->normalizeRange($range);
         $days = self::RANGE_DAYS[$normalizedRange];
         $rangeStart = $now->subDays($days - 1)->startOfDay();
         $rangeEnd = $now->endOfDay();

@@ -10,6 +10,7 @@ use App\Models\Member;
 use App\Models\OvertimeRequest;
 use App\Models\Unit;
 use App\Models\User;
+use App\Services\Dashboard\DashboardCacheService;
 use App\Services\Organization\DelegationService;
 use App\Services\Organization\UnitHierarchyService;
 use Carbon\CarbonImmutable;
@@ -17,6 +18,8 @@ use Illuminate\Support\Collection;
 
 class UnitAnalyticsDashboardService
 {
+    public const CACHE_SECTION = 'tenant.unit_analytics';
+
     public const SCOPE_ALL = 'all';
 
     public const SCOPE_UNIT = 'unit';
@@ -27,6 +30,7 @@ class UnitAnalyticsDashboardService
     public function __construct(
         private readonly DelegationService $delegationService,
         private readonly UnitHierarchyService $unitHierarchyService,
+        private readonly DashboardCacheService $dashboardCacheService,
     ) {}
 
     /**
@@ -114,20 +118,132 @@ class UnitAnalyticsDashboardService
         ?string $rawMonth = null,
         ?int $rawMonthsWindow = null,
         ?int $rawUnitId = null,
+        bool $forceRefresh = false,
     ): array {
         $timezone = $this->resolveTenantTimezone();
         $now = CarbonImmutable::now($timezone);
 
         $selectedMonthStart = $this->resolveSelectedMonth($rawMonth, $now);
         $selectedMonth = $selectedMonthStart->format('Y-m');
-        $monthDateFrom = $selectedMonthStart->startOfMonth()->toDateString();
-        $monthDateTo = $selectedMonthStart->endOfMonth()->toDateString();
-
         $monthsWindow = in_array($rawMonthsWindow, self::ALLOWED_MONTH_WINDOWS, true)
             ? $rawMonthsWindow
             : 6;
 
         $scopeContext = $this->resolveScopeContext($user, $now);
+
+        return $this->dashboardCacheService->remember(
+            section: self::CACHE_SECTION,
+            params: [
+                'scope' => $scopeContext['scope'],
+                'unit_ids' => $scopeContext['unit_ids'],
+                'month' => $selectedMonth,
+                'months' => $monthsWindow,
+                'unit_id' => $rawUnitId,
+            ],
+            ttlSeconds: DashboardCacheService::TTL_MULTI_MONTH,
+            resolver: fn (): array => $this->computeDashboardData(
+                scopeContext: $scopeContext,
+                selectedMonthStart: $selectedMonthStart,
+                monthsWindow: $monthsWindow,
+                rawUnitId: $rawUnitId,
+                timezone: $timezone,
+                now: $now,
+            ),
+            forceRefresh: $forceRefresh,
+        );
+    }
+
+    /**
+     * @param  array{scope: string, scope_label: string, unit_ids: array<int, int>}  $scopeContext
+     * @return array{
+     *     scope: string,
+     *     scope_label: string,
+     *     selected_month: string,
+     *     date_from: string,
+     *     date_to: string,
+     *     months_window: int,
+     *     selected_unit_id: int|null,
+     *     timezone: string,
+     *     metrics: array{
+     *         attendance_rate: float,
+     *         punctuality_rate: float,
+     *         avg_late_minutes: int,
+     *         approved_overtime_hours: float,
+     *         approved_overtime_requests_count: int,
+     *         active_policies_count: int,
+     *         scoped_units_count: int,
+     *         total_records_in_month: int,
+     *     },
+     *     monthly_trend_series: array<int, array{
+     *         period: string,
+     *         label: string,
+     *         attendance_rate: float,
+     *         punctuality_rate: float,
+     *         total_records: int,
+     *     }>,
+     *     unit_discipline_comparison: array<int, array{
+     *         unit_id: int,
+     *         unit_name: string,
+     *         on_time: int,
+     *         late: int,
+     *         leave_or_absent: int,
+     *         attendance_rate: float,
+     *         punctuality_rate: float,
+     *     }>,
+     *     unit_overtime_series: array<int, array{
+     *         unit_id: int,
+     *         unit_name: string,
+     *         overtime_hours: float,
+     *         requests_count: int,
+     *     }>,
+     *     policy_coverage: array{
+     *         total_active: int,
+     *         has_default_policy: bool,
+     *         default_policy_name: string|null,
+     *         by_pattern: array<int, array{
+     *             pattern: string,
+     *             label: string,
+     *             count: int,
+     *         }>,
+     *     },
+     *     unit_summary_table: array<int, array{
+     *         unit_id: int,
+     *         unit_name: string,
+     *         unit_code: string|null,
+     *         depth: int,
+     *         active_members_count: int,
+     *         total_records: int,
+     *         on_time_count: int,
+     *         late_count: int,
+     *         leave_count: int,
+     *         absent_count: int,
+     *         attendance_rate: float,
+     *         punctuality_rate: float,
+     *         total_late_minutes: int,
+     *         approved_overtime_hours: float,
+     *         policy_name: string,
+     *     }>,
+     *     unit_options: array<int, array{
+     *         id: int,
+     *         name: string,
+     *         code: string|null,
+     *         depth: int,
+     *     }>,
+     *     generated_at: string,
+     * }
+     */
+    private function computeDashboardData(
+        array $scopeContext,
+        CarbonImmutable $selectedMonthStart,
+        int $monthsWindow,
+        ?int $rawUnitId,
+        string $timezone,
+        CarbonImmutable $now,
+    ): array {
+        $selectedMonth = $selectedMonthStart->format('Y-m');
+        $monthDateFrom = $selectedMonthStart->startOfMonth()->toDateString();
+        $monthDateTo = $selectedMonthStart->endOfMonth()->toDateString();
+
         $scope = $scopeContext['scope'];
         $authorizedUnitIds = $scopeContext['unit_ids'];
 

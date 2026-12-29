@@ -19,10 +19,11 @@ class SecurityAuditDashboardController extends Controller
     public function __invoke(Request $request): Response
     {
         $range = is_string($request->query('range')) ? $request->query('range') : null;
+        $forceRefresh = $request->boolean('refresh');
 
         return Inertia::render(
             'central/dashboards/security-audit',
-            $this->dashboardService->getDashboardData($range),
+            $this->dashboardService->getDashboardData($range, $forceRefresh),
         );
     }
 }

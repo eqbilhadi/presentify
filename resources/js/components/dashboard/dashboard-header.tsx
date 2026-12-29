@@ -28,6 +28,7 @@ export type DashboardHeaderProps = {
     askAiPrompt?: string;
     onAskAi?: () => void;
     onRefresh?: () => void;
+    refreshLabel?: string;
     isRefreshing?: boolean;
     actions?: ReactNode;
     className?: string;
@@ -46,6 +47,7 @@ export function DashboardHeader({
     askAiPrompt,
     onAskAi,
     onRefresh,
+    refreshLabel = 'Refresh Data',
     isRefreshing = false,
     actions,
     className,
@@ -145,7 +147,7 @@ export function DashboardHeader({
                                 )}
                                 aria-hidden="true"
                             />
-                            <span className="ml-1.5">Segarkan</span>
+                            <span className="ml-1.5">{refreshLabel}</span>
                         </Button>
                     ) : null}
 

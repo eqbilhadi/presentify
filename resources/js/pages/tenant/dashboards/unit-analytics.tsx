@@ -273,10 +273,27 @@ export default function UnitAnalyticsDashboard({
     }
 
     function handleRefresh(): void {
-        router.reload({
-            onStart: () => setIsRefreshing(true),
-            onFinish: () => setIsRefreshing(false),
-        });
+        const query: Record<string, string> = {
+            month: selectedMonth,
+            months: String(monthsWindow),
+            refresh: '1',
+        };
+
+        if (selectedUnitId !== null) {
+            query.unit_id = String(selectedUnitId);
+        }
+
+        router.get(
+            unitAnalyticsRoute.url({ query }),
+            {},
+            {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+                onStart: () => setIsRefreshing(true),
+                onFinish: () => setIsRefreshing(false),
+            },
+        );
     }
 
     function buildExportUrl(

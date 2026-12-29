@@ -12,11 +12,14 @@ use App\Models\LocationAnomaly;
 use App\Models\Member;
 use App\Models\MemberDevice;
 use App\Models\Unit;
+use App\Services\Dashboard\DashboardCacheService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 
 class IntegrityFraudDashboardService
 {
+    public const CACHE_SECTION = 'tenant.integrity_fraud';
+
     /** @var array<string, int> */
     private const RANGE_DAYS = [
         '7d' => 7,
@@ -57,6 +60,10 @@ class IntegrityFraudDashboardService
         'uniform_liveness' => 'Liveness Seragam',
         'vision' => 'Visual Swafoto',
     ];
+
+    public function __construct(
+        private readonly DashboardCacheService $dashboardCacheService,
+    ) {}
 
     /**
      * Build integrity, fraud risk, location anomaly, device reset, and manual override metrics.
@@ -114,13 +121,83 @@ class IntegrityFraudDashboardService
         ?string $rawRange = null,
         ?string $rawRiskLevel = null,
         ?string $rawReviewStatus = null,
+        bool $forceRefresh = false,
+    ): array {
+        $range = $this->normalizeRange($rawRange);
+        $riskLevel = $this->normalizeRiskLevel($rawRiskLevel);
+        $reviewStatus = $this->normalizeReviewStatus($rawReviewStatus);
+
+        return $this->dashboardCacheService->remember(
+            section: self::CACHE_SECTION,
+            params: [
+                'range' => $range,
+                'risk_level' => $riskLevel,
+                'review_status' => $reviewStatus,
+            ],
+            ttlSeconds: DashboardCacheService::TTL_MEDIUM,
+            resolver: fn (): array => $this->computeDashboardData($range, $riskLevel, $reviewStatus),
+            forceRefresh: $forceRefresh,
+        );
+    }
+
+    /**
+     * @return array{
+     *     range: string,
+     *     risk_level: string,
+     *     review_status: string,
+     *     timezone: string,
+     *     metrics: array{
+     *         pending_review_count: int,
+     *         high_critical_pending_count: int,
+     *         total_assessed_in_range: int,
+     *         high_critical_in_range_count: int,
+     *         confirmed_fraud_in_range_count: int,
+     *         location_anomalies_in_range_count: int,
+     *         unresolved_anomalies_count: int,
+     *         device_resets_in_range_count: int,
+     *         manual_overrides_in_range_count: int,
+     *     },
+     *     risk_distribution: array<int, array{
+     *         risk_level: string,
+     *         label: string,
+     *         count: int,
+     *         percentage: float,
+     *     }>,
+     *     anomaly_trend_series: array<int, array{
+     *         date: string,
+     *         label: string,
+     *         outside_geofence: int,
+     *         invalid_ip: int,
+     *         impossible_travel: int,
+     *         mock_location: int,
+     *         total: int,
+     *     }>,
+     *     review_queue: array<int, array<string, mixed>>,
+     *     review_queue_total: int,
+     *     top_repeat_offenders: array<int, array{
+     *         member_id: int,
+     *         member_name: string,
+     *         member_nip: string|null,
+     *         unit_name: string,
+     *         max_risk_score: float,
+     *         high_critical_count: int,
+     *         confirmed_fraud_count: int,
+     *         anomaly_count: int,
+     *         device_reset_count: int,
+     *         total_incidents: int,
+     *         last_incident_at: string|null,
+     *     }>,
+     *     generated_at: string,
+     * }
+     */
+    private function computeDashboardData(
+        string $range,
+        string $riskLevel,
+        string $reviewStatus,
     ): array {
         $timezone = $this->resolveTenantTimezone();
         $now = CarbonImmutable::now($timezone);
-        $range = $this->normalizeRange($rawRange);
         $days = self::RANGE_DAYS[$range];
-        $riskLevel = $this->normalizeRiskLevel($rawRiskLevel);
-        $reviewStatus = $this->normalizeReviewStatus($rawReviewStatus);
 
         $appTimezone = is_string(config('app.timezone')) && config('app.timezone') !== ''
             ? config('app.timezone')

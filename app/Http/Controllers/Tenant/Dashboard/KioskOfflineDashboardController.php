@@ -19,10 +19,11 @@ class KioskOfflineDashboardController extends Controller
     public function __invoke(Request $request): Response
     {
         $range = is_string($request->query('range')) ? $request->query('range') : null;
+        $forceRefresh = $request->boolean('refresh');
 
         return Inertia::render(
             'tenant/dashboards/kiosk-offline',
-            $this->kioskOfflineDashboardService->getDashboardData($range),
+            $this->kioskOfflineDashboardService->getDashboardData($range, $forceRefresh),
         );
     }
 }

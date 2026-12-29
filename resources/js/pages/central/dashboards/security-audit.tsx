@@ -244,10 +244,19 @@ export default function SecurityAuditDashboard({
     }
 
     function handleRefresh(): void {
-        router.reload({
-            onStart: () => setIsRefreshing(true),
-            onFinish: () => setIsRefreshing(false),
-        });
+        router.get(
+            securityAuditDashboardRoute.url({
+                query: { range, refresh: '1' },
+            }),
+            {},
+            {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+                onStart: () => setIsRefreshing(true),
+                onFinish: () => setIsRefreshing(false),
+            },
+        );
     }
 
     const activeRangeLabel =

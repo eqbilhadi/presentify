@@ -21,6 +21,7 @@ class IntegrityFraudDashboardController extends Controller
         $range = is_string($request->query('range')) ? $request->query('range') : null;
         $riskLevel = is_string($request->query('risk_level')) ? $request->query('risk_level') : null;
         $reviewStatus = is_string($request->query('review_status')) ? $request->query('review_status') : null;
+        $forceRefresh = $request->boolean('refresh');
 
         return Inertia::render(
             'tenant/dashboards/integrity-fraud',
@@ -28,6 +29,7 @@ class IntegrityFraudDashboardController extends Controller
                 rawRange: $range,
                 rawRiskLevel: $riskLevel,
                 rawReviewStatus: $reviewStatus,
+                forceRefresh: $forceRefresh,
             ),
         );
     }

@@ -262,10 +262,19 @@ export default function AiAnalyticsDashboard({
     }
 
     function handleRefresh(): void {
-        router.reload({
-            onStart: () => setIsRefreshing(true),
-            onFinish: () => setIsRefreshing(false),
-        });
+        router.get(
+            aiAnalyticsDashboardRoute.url({
+                query: { range, refresh: '1' },
+            }),
+            {},
+            {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+                onStart: () => setIsRefreshing(true),
+                onFinish: () => setIsRefreshing(false),
+            },
+        );
     }
 
     function openAdjustQuota(tenant: TopConsumingTenantRow): void {

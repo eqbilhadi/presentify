@@ -276,10 +276,24 @@ export default function IntegrityFraudDashboard({
     }
 
     function handleRefresh(): void {
-        router.reload({
-            onStart: () => setIsRefreshing(true),
-            onFinish: () => setIsRefreshing(false),
-        });
+        router.get(
+            integrityFraudRoute.url({
+                query: {
+                    range,
+                    risk_level: riskLevel,
+                    review_status: reviewStatus,
+                    refresh: '1',
+                },
+            }),
+            {},
+            {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+                onStart: () => setIsRefreshing(true),
+                onFinish: () => setIsRefreshing(false),
+            },
+        );
     }
 
     const nonZeroRiskSlices = riskDistribution.filter(

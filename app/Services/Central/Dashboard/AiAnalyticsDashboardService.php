@@ -7,11 +7,14 @@ namespace App\Services\Central\Dashboard;
 use App\Models\AiQuota;
 use App\Models\AiUsageLog;
 use App\Models\Tenant;
+use App\Services\Dashboard\DashboardCacheService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
 class AiAnalyticsDashboardService
 {
+    public const CACHE_SECTION = 'central.ai_analytics';
+
     public const RANGE_7D = '7d';
 
     public const RANGE_14D = '14d';
@@ -48,6 +51,10 @@ class AiAnalyticsDashboardService
         11 => 'Nov',
         12 => 'Des',
     ];
+
+    public function __construct(
+        private readonly DashboardCacheService $dashboardCacheService,
+    ) {}
 
     /**
      * @return '7d'|'14d'|'30d'
@@ -131,10 +138,92 @@ class AiAnalyticsDashboardService
      *     }>,
      * }
      */
-    public function getDashboardData(?string $range = null): array
+    public function getDashboardData(?string $range = null, bool $forceRefresh = false): array
+    {
+        $normalizedRange = $this->normalizeRange($range);
+
+        return $this->dashboardCacheService->remember(
+            section: self::CACHE_SECTION,
+            params: ['range' => $normalizedRange],
+            ttlSeconds: DashboardCacheService::TTL_ANALYTICS,
+            resolver: fn (): array => $this->computeDashboardData($normalizedRange),
+            forceRefresh: $forceRefresh,
+            contextOverride: 'central',
+        );
+    }
+
+    /**
+     * @param  '7d'|'14d'|'30d'  $normalizedRange
+     * @return array{
+     *     range: '7d'|'14d'|'30d',
+     *     period_month: string,
+     *     active_driver: string,
+     *     default_monthly_token_limit: int,
+     *     metrics: array{
+     *         total_requests: int,
+     *         success_requests: int,
+     *         total_tokens: int,
+     *         prompt_tokens: int,
+     *         completion_tokens: int,
+     *         tenants_over_85_count: int,
+     *         error_and_rate_limit_count: int,
+     *         failed_requests_count: int,
+     *         quota_exceeded_count: int,
+     *         avg_latency_ms: int,
+     *     },
+     *     daily_usage_series: array<int, array{
+     *         date: string,
+     *         label: string,
+     *         requests: int,
+     *         tokens: int,
+     *         errors: int,
+     *     }>,
+     *     feature_breakdown: array<int, array{
+     *         feature: string,
+     *         label: string,
+     *         requests: int,
+     *         tokens: int,
+     *         share_percent: float,
+     *         avg_latency_ms: int,
+     *         errors: int,
+     *     }>,
+     *     driver_latency: array<int, array{
+     *         driver: string,
+     *         label: string,
+     *         requests: int,
+     *         avg_latency_ms: int,
+     *         error_rate_percent: float,
+     *     }>,
+     *     top_consuming_tenants: array<int, array{
+     *         tenant_id: string,
+     *         name: string,
+     *         slug: string,
+     *         period_month: string,
+     *         tokens_used: int,
+     *         monthly_token_limit: int,
+     *         remaining_tokens: int,
+     *         usage_percent: float,
+     *         is_enabled: bool,
+     *         requests_in_range: int,
+     *         errors_in_range: int,
+     *     }>,
+     *     recent_error_logs: array<int, array{
+     *         id: int,
+     *         tenant_id: string,
+     *         tenant_name: string,
+     *         feature: string,
+     *         feature_label: string,
+     *         model: string,
+     *         status: string,
+     *         latency_ms: int,
+     *         error_message: string|null,
+     *         created_at: string|null,
+     *     }>,
+     * }
+     */
+    private function computeDashboardData(string $normalizedRange): array
     {
         $now = CarbonImmutable::now();
-        $normalizedRange = $this->normalizeRange($range);
         $days = self::RANGE_DAYS[$normalizedRange];
         $rangeStart = $now->subDays($days - 1)->startOfDay();
         $rangeEnd = $now->endOfDay();

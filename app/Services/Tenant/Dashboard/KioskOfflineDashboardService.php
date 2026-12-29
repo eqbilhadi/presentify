@@ -9,11 +9,14 @@ use App\Models\AttendancePolicy;
 use App\Models\KioskDevice;
 use App\Models\KioskPairingCode;
 use App\Models\Unit;
+use App\Services\Dashboard\DashboardCacheService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 
 class KioskOfflineDashboardService
 {
+    public const CACHE_SECTION = 'tenant.kiosk_offline';
+
     private const HEARTBEAT_ONLINE_MINUTES = 5;
 
     /** @var array<string, int> */
@@ -40,6 +43,10 @@ class KioskOfflineDashboardService
         Attendance::STATUS_LEAVE => 'Izin / Cuti',
         Attendance::STATUS_HOLIDAY => 'Hari Libur',
     ];
+
+    public function __construct(
+        private readonly DashboardCacheService $dashboardCacheService,
+    ) {}
 
     /**
      * Build kiosk fleet, check-in method comparison, kiosk scan activity, and 24h offline sync logs.
@@ -104,7 +111,81 @@ class KioskOfflineDashboardService
      *     generated_at: string,
      * }
      */
-    public function getDashboardData(?string $rawRange = null): array
+    public function getDashboardData(?string $rawRange = null, bool $forceRefresh = false): array
+    {
+        $range = $this->normalizeRange($rawRange);
+
+        return $this->dashboardCacheService->remember(
+            section: self::CACHE_SECTION,
+            params: ['range' => $range],
+            ttlSeconds: DashboardCacheService::TTL_MEDIUM,
+            resolver: fn (): array => $this->computeDashboardData($range),
+            forceRefresh: $forceRefresh,
+        );
+    }
+
+    /**
+     * @return array{
+     *     range: string,
+     *     timezone: string,
+     *     metrics: array{
+     *         total_kiosks_count: int,
+     *         online_kiosks_count: int,
+     *         idle_kiosks_count: int,
+     *         waiting_pair_kiosks_count: int,
+     *         revoked_kiosks_count: int,
+     *         active_pairing_codes_count: int,
+     *         total_check_ins_in_range: int,
+     *         kiosk_scans_in_range_count: int,
+     *         offline_sync_24h_count: int,
+     *         avg_sync_delay_minutes: int,
+     *     },
+     *     method_distribution: array<int, array{
+     *         channel: string,
+     *         label: string,
+     *         count: int,
+     *         percentage: float,
+     *     }>,
+     *     kiosk_activity: array<int, array{
+     *         device_id: string,
+     *         device_name: string,
+     *         unit_name: string,
+     *         scans_count: int,
+     *         unique_members_count: int,
+     *     }>,
+     *     kiosk_fleet: array<int, array{
+     *         id: string,
+     *         name: string,
+     *         unit_name: string,
+     *         fleet_status: string,
+     *         fleet_status_label: string,
+     *         rotation_seconds: int,
+     *         is_active: bool,
+     *         is_paired: bool,
+     *         paired_at: string|null,
+     *         last_heartbeat_at: string|null,
+     *         has_active_pairing_code: bool,
+     *         pairing_code_expires_at: string|null,
+     *         scans_in_range: int,
+     *     }>,
+     *     offline_sync_logs: array<int, array{
+     *         id: int,
+     *         member_name: string,
+     *         member_nip: string|null,
+     *         unit_name: string,
+     *         attendance_date: string,
+     *         check_in_method_label: string,
+     *         client_recorded_at: string|null,
+     *         synced_at: string|null,
+     *         delay_minutes: int,
+     *         has_signature: bool,
+     *         status: string,
+     *         status_label: string,
+     *     }>,
+     *     generated_at: string,
+     * }
+     */
+    private function computeDashboardData(string $range): array
     {
         $timezone = $this->resolveTenantTimezone();
         $appTimezone = is_string(config('app.timezone')) && config('app.timezone') !== ''
@@ -113,7 +194,6 @@ class KioskOfflineDashboardService
         $now = CarbonImmutable::now($timezone);
         $nowDb = $now->setTimezone($appTimezone);
 
-        $range = $this->normalizeRange($rawRange);
         $days = self::RANGE_DAYS[$range];
         $windowStart = $now->subDays($days - 1)->startOfDay();
         $windowStartDate = $windowStart->toDateString();

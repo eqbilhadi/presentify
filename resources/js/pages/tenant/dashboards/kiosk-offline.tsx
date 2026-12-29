@@ -235,10 +235,19 @@ export default function KioskOfflineDashboard({
     }
 
     function handleRefresh(): void {
-        router.reload({
-            onStart: () => setIsRefreshing(true),
-            onFinish: () => setIsRefreshing(false),
-        });
+        router.get(
+            kioskOfflineRoute.url({
+                query: { range, refresh: '1' },
+            }),
+            {},
+            {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+                onStart: () => setIsRefreshing(true),
+                onFinish: () => setIsRefreshing(false),
+            },
+        );
     }
 
     const nonZeroMethodSlices = methodDistribution.filter(
