@@ -19,7 +19,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $description
  * @property int|null $unit_id
  * @property int|null $policy_id
- * @property array<string, array<string, mixed>> $weekly_days_json
+ * @property array<int|string, array<string, mixed>> $weekly_days_json
  * @property bool $is_default
  * @property bool $is_active
  * @property Carbon|null $created_at

@@ -197,7 +197,7 @@ Service inti `App\Services\Schedule\ScheduleResolverService::resolveForMemberOnD
     - Perbarui `TenantRolesAndPermissionsSeeder` dan `TenantMenuSeeder` sesuai tabel RBAC §5 (idempoten, invalidate cache `MenuService`).
     - **Verifikasi:** `php artisan test --parallel --processes=4`, `./vendor/bin/phpstan analyse --level=7` (targeted), `./vendor/bin/pint --test` (targeted).
 
-- [ ] **Langkah 25.2 `[Backend Only]`: `ScheduleScopeService` & `ScheduleResolverService` (Single + Batch)**
+- [x] **Langkah 25.2 `[Backend Only]`: `ScheduleScopeService` & `ScheduleResolverService` (Single + Batch)**
     - Implementasikan `ScheduleScopeService` (reuse `DelegationService` & `UnitHierarchyService` untuk `all` vs `unit` scoping).
     - Implementasikan `ScheduleResolverService` dengan 5 tingkat prioritas §4 (`override > holiday > member_schedule > unit_schedule/default > policy_fallback`), dukungan `is_recurring` pada `att_holidays`, dukungan shift lintas tengah malam (`crosses_midnight`), serta metode batch bebas N+1 `resolveForMembersInRange()`.
     - Unit & Feature test komprehensif (`tests/Feature/Schedule/ScheduleResolverTest.php`) menguji seluruh 5 prioritas, konflik hari libur vs roster kerja, libur tahunan berulang, hierarki leluhur unit, rentang efektif `effective_from/effective_to`, dan `policy_fallback`.
@@ -205,7 +205,7 @@ Service inti `App\Services\Schedule\ScheduleResolverService::resolveForMemberOnD
 
 ### Milestone 26: Integrasi Engine Presensi, Dashboard Harian & Auto-Absent (PRD F6.4)
 
-- [ ] **Langkah 26.3 `[Backend Only]`: Integrasi `ScheduleResolverService` ke `PolicyEvaluatorService` & `AttendanceCheckInService`**
+- [x] **Langkah 26.3 `[Backend Only]`: Integrasi `ScheduleResolverService` ke `PolicyEvaluatorService` & `AttendanceCheckInService`**
     - Tambahkan dukungan parameter opsional `?ResolvedDaySchedule $resolvedSchedule = null` pada `PolicyEvaluatorService::evaluate()` dan `isWorkingDay()` (tetap *backward compatible* bila `null`).
     - Pastikan saat jadwal harian `mode = 'fixed'`, jam masuk/pulang/istirahat/toleransi mengikuti jadwal hari tersebut (mis. Jumat pulang 15:00); saat `mode = 'shift'`, `shift_code` otomatis dipakai bila tidak dikirim eksplisit; saat `mode = 'flexi'`, jendela check-in & `required_daily_minutes` mengikuti hari tersebut; saat `is_holiday = true` atau `mode = 'off'`, hasil evaluasi menandai `is_working_day = false`.
     - Perbarui `AttendanceCheckInService::checkIn()` dan `checkOut()` agar me-resolve jadwal via `ScheduleResolverService`, menyimpan `shift_code` dan metadata `integrity_flags.schedule_source` (`override`/`holiday`/`member_schedule`/`unit_schedule`/`default_schedule`/`policy_fallback`), serta mengirimnya ke `PolicyEvaluatorService`.

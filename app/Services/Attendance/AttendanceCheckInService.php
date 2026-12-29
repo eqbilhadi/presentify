@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Services\Audit\AuditTrailService;
 use App\Services\Kiosk\KioskQrService;
 use App\Services\Organization\DeviceBindingService;
+use App\Services\Schedule\ScheduleResolverService;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Http\UploadedFile;
@@ -44,6 +45,7 @@ class AttendanceCheckInService
         private readonly DeviceBindingService $deviceBindingService,
         private readonly KioskQrService $kioskQrService,
         private readonly AuditTrailService $auditTrailService,
+        private readonly ScheduleResolverService $scheduleResolverService,
     ) {}
 
     public function resolveActiveMemberForUser(User $user): Member
@@ -63,6 +65,7 @@ class AttendanceCheckInService
      * @return array{
      *     current_member: array<string, mixed>|null,
      *     active_policy: array<string, mixed>|null,
+     *     today_schedule: array<string, mixed>|null,
      *     today_attendance: array<string, mixed>|null,
      *     recent_history: array<int, array<string, mixed>>,
      *     server_time: string,
@@ -76,6 +79,7 @@ class AttendanceCheckInService
             return [
                 'current_member' => null,
                 'active_policy' => null,
+                'today_schedule' => null,
                 'today_attendance' => null,
                 'recent_history' => [],
                 'server_time' => $now->toIso8601String(),
@@ -83,11 +87,22 @@ class AttendanceCheckInService
         }
 
         $member->loadMissing('unit:id,name,code');
-        $policy = $this->policyManagementService->resolvePolicyForMember($member);
-        $timezone = $policy instanceof AttendancePolicy
-            ? $policy->timezone()
+        $fallbackPolicy = $this->policyManagementService->resolvePolicyForMember($member);
+        $initialTimezone = $fallbackPolicy instanceof AttendancePolicy
+            ? $fallbackPolicy->timezone()
             : AttendancePolicy::resolveTimezone();
-        $now = $now->setTimezone($timezone);
+        $now = $now->setTimezone($initialTimezone);
+
+        $todaySchedule = $this->scheduleResolverService->resolveForMemberOnDate($member, $now);
+        $policy = $todaySchedule->policy instanceof AttendancePolicy
+            ? $todaySchedule->policy
+            : $fallbackPolicy;
+
+        if ($policy instanceof AttendancePolicy && $policy->timezone() !== $initialTimezone) {
+            $now = ($at !== null ? CarbonImmutable::instance($at) : CarbonImmutable::now())
+                ->setTimezone($policy->timezone());
+            $todaySchedule = $this->scheduleResolverService->resolveForMemberOnDate($member, $now);
+        }
 
         $todayRecord = $this->findTodayOrOpenAttendance($member, $now);
 
@@ -130,6 +145,7 @@ class AttendanceCheckInService
                     $policy->rules_json,
                 ),
             ] : null,
+            'today_schedule' => $todaySchedule->toArray(),
             'today_attendance' => $todayRecord instanceof Attendance ? $this->formatAttendance($todayRecord) : null,
             'recent_history' => $recentHistory,
             'server_time' => $now->toIso8601String(),
@@ -153,9 +169,24 @@ class AttendanceCheckInService
     ): Attendance {
         $this->ensureMemberIsActive($member);
 
-        $policy = $this->resolvePolicyOrFail($member);
+        $initialPolicy = $this->policyManagementService->resolvePolicyForMember($member);
+        $initialTimezone = $initialPolicy instanceof AttendancePolicy
+            ? $initialPolicy->timezone()
+            : AttendancePolicy::resolveTimezone();
         $now = ($at !== null ? CarbonImmutable::instance($at) : CarbonImmutable::now())
-            ->setTimezone($policy->timezone());
+            ->setTimezone($initialTimezone);
+        $resolvedSchedule = $this->scheduleResolverService->resolveForMemberOnDate($member, $now);
+
+        $policy = $resolvedSchedule->policy instanceof AttendancePolicy
+            ? $resolvedSchedule->policy
+            : $this->resolvePolicyOrFail($member);
+
+        if ($policy->timezone() !== $initialTimezone) {
+            $now = ($at !== null ? CarbonImmutable::instance($at) : CarbonImmutable::now())
+                ->setTimezone($policy->timezone());
+            $resolvedSchedule = $this->scheduleResolverService->resolveForMemberOnDate($member, $now);
+        }
+
         $attendanceDate = $now->toDateString();
 
         $method = (string) ($payload['method'] ?? '');
@@ -230,6 +261,7 @@ class AttendanceCheckInService
                 checkOutAt: null,
                 usedMonthlyLateMinutes: $usedMonthlyTolerance,
                 shiftCode: $shiftCode,
+                resolvedSchedule: $resolvedSchedule,
             );
         } catch (InvalidArgumentException $exception) {
             throw ValidationException::withMessages([
@@ -263,6 +295,7 @@ class AttendanceCheckInService
                 $ipAddress,
                 $methodValidation,
                 $evaluation,
+                $resolvedSchedule,
                 $actorUser,
                 $isOfflineSync,
                 $offlinePayloadSignature,
@@ -271,6 +304,9 @@ class AttendanceCheckInService
                 $status = $evaluation['status'] === 'late'
                     ? Attendance::STATUS_LATE
                     : Attendance::STATUS_PRESENT;
+                $resolvedWorkPattern = in_array($evaluation['work_pattern'], AttendancePolicy::PATTERNS, true)
+                    ? $evaluation['work_pattern']
+                    : $policy->work_pattern;
 
                 $attributes = [
                     'client_uuid' => $clientUuid,
@@ -278,7 +314,7 @@ class AttendanceCheckInService
                     'unit_id' => $member->unit_id,
                     'policy_id' => $policy->id,
                     'attendance_date' => $attendanceDate,
-                    'work_pattern' => $policy->work_pattern,
+                    'work_pattern' => $resolvedWorkPattern,
                     'shift_code' => $evaluation['matched_shift_code'],
                     'check_in_at' => $now,
                     'check_in_method' => $method,
@@ -299,6 +335,7 @@ class AttendanceCheckInService
                     'device_fingerprint' => $deviceFingerprint,
                     'liveness_meta' => $livenessMeta,
                     'integrity_flags' => array_filter([
+                        'schedule_source' => $resolvedSchedule->source,
                         'evaluation' => $this->extractEvaluationFlags($evaluation),
                         'anomalies' => $methodValidation['anomalies'],
                         'kiosk' => $methodValidation['kiosk_meta'] !== null
@@ -463,6 +500,7 @@ class AttendanceCheckInService
         );
 
         $priorMonthlyTolerance = $this->getMonthlyUsedToleranceMinutes($member, $checkInAt, $attendance->id);
+        $resolvedSchedule = $this->scheduleResolverService->resolveForMemberOnDate($member, $checkInAt);
 
         try {
             $evaluation = $this->policyEvaluatorService->evaluate(
@@ -471,6 +509,7 @@ class AttendanceCheckInService
                 checkOutAt: $now,
                 usedMonthlyLateMinutes: $priorMonthlyTolerance,
                 shiftCode: $attendance->shift_code,
+                resolvedSchedule: $resolvedSchedule,
             );
         } catch (InvalidArgumentException $exception) {
             throw ValidationException::withMessages([
@@ -507,6 +546,7 @@ class AttendanceCheckInService
                 $ipAddress,
                 $methodValidation,
                 $evaluation,
+                $resolvedSchedule,
                 $workedMinutes,
                 $earlyLeaveMinutes,
                 $nextStatus,
@@ -541,6 +581,7 @@ class AttendanceCheckInService
                 }
 
                 $integrityFlags = is_array($attendance->integrity_flags) ? $attendance->integrity_flags : [];
+                $integrityFlags['schedule_source'] = $resolvedSchedule->source;
                 $integrityFlags['evaluation'] = $this->extractEvaluationFlags($evaluation);
                 /** @var array<int, string> $existingAnomalies */
                 $existingAnomalies = is_array($integrityFlags['anomalies'] ?? null)

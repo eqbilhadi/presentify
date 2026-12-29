@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\Attendance;
 
+use App\Data\Schedule\ResolvedDaySchedule;
 use App\Models\AttendancePolicy;
 use App\Models\Member;
+use App\Models\WorkSchedule;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use InvalidArgumentException;
@@ -22,8 +24,15 @@ class PolicyEvaluatorService
         return $this->policyManagementService->resolvePolicyForMember($member);
     }
 
-    public function isWorkingDay(AttendancePolicy $policy, CarbonInterface $date): bool
-    {
+    public function isWorkingDay(
+        AttendancePolicy $policy,
+        CarbonInterface $date,
+        ?ResolvedDaySchedule $resolvedSchedule = null,
+    ): bool {
+        if ($resolvedSchedule instanceof ResolvedDaySchedule) {
+            return $resolvedSchedule->isWorkingDay;
+        }
+
         $workingDays = $policy->rules_json['working_days'] ?? [1, 2, 3, 4, 5];
 
         if (! is_array($workingDays)) {
@@ -260,6 +269,7 @@ class PolicyEvaluatorService
         ?CarbonInterface $checkOutAt = null,
         int $usedMonthlyLateMinutes = 0,
         ?string $shiftCode = null,
+        ?ResolvedDaySchedule $resolvedSchedule = null,
     ): array {
         $timezone = $policy->timezone();
         $checkIn = CarbonImmutable::instance($checkInAt)->setTimezone($timezone);
@@ -271,7 +281,21 @@ class PolicyEvaluatorService
             throw new InvalidArgumentException('Waktu pulang tidak boleh lebih awal daripada waktu masuk.');
         }
 
-        $isWorkingDay = $this->isWorkingDay($policy, $checkIn);
+        if (
+            $resolvedSchedule instanceof ResolvedDaySchedule
+            && $resolvedSchedule->source !== ResolvedDaySchedule::SOURCE_POLICY_FALLBACK
+        ) {
+            return $this->evaluateWithResolvedSchedule(
+                policy: $policy,
+                resolvedSchedule: $resolvedSchedule,
+                checkIn: $checkIn,
+                checkOut: $checkOut,
+                usedMonthlyLateMinutes: $usedMonthlyLateMinutes,
+                explicitShiftCode: $shiftCode,
+            );
+        }
+
+        $isWorkingDay = $this->isWorkingDay($policy, $checkIn, $resolvedSchedule);
 
         return match ($policy->work_pattern) {
             AttendancePolicy::PATTERN_SHIFT => $this->evaluateShift(
@@ -297,6 +321,248 @@ class PolicyEvaluatorService
                 $isWorkingDay,
             ),
         };
+    }
+
+    /**
+     * Evaluate attendance against a dynamic ResolvedDaySchedule (override, holiday, member/unit weekly schedule).
+     *
+     * @return array{
+     *     work_pattern: string,
+     *     is_working_day: bool,
+     *     status: string,
+     *     matched_shift_code: string|null,
+     *     matched_shift_name: string|null,
+     *     scheduled_start_at: string|null,
+     *     scheduled_end_at: string|null,
+     *     raw_late_minutes: int,
+     *     tolerated_late_minutes: int,
+     *     unexcused_late_minutes: int,
+     *     consumed_monthly_tolerance_minutes: int,
+     *     remaining_monthly_tolerance_minutes: int,
+     *     monthly_quota_exceeded: bool,
+     *     gross_worked_minutes: int|null,
+     *     net_worked_minutes: int|null,
+     *     required_daily_minutes: int|null,
+     *     target_duration_met: bool|null,
+     *     early_leave_minutes: int|null,
+     *     overtime_minutes: int|null,
+     * }
+     */
+    private function evaluateWithResolvedSchedule(
+        AttendancePolicy $policy,
+        ResolvedDaySchedule $resolvedSchedule,
+        CarbonImmutable $checkIn,
+        ?CarbonImmutable $checkOut,
+        int $usedMonthlyLateMinutes,
+        ?string $explicitShiftCode,
+    ): array {
+        $toleranceOverride = $resolvedSchedule->lateToleranceMinutes;
+
+        if (! $resolvedSchedule->isWorkingDay || $resolvedSchedule->isHoliday || $resolvedSchedule->workPattern === WorkSchedule::MODE_OFF) {
+            $tolerance = $this->applyLateTolerance($policy, 0, $usedMonthlyLateMinutes, $toleranceOverride);
+            $grossWorked = $checkOut instanceof CarbonImmutable
+                ? max(0, (int) $checkIn->diffInMinutes($checkOut))
+                : null;
+
+            return $this->buildEvaluationResult(
+                workPattern: $policy->work_pattern,
+                isWorkingDay: false,
+                tolerance: $tolerance,
+                matchedShiftCode: null,
+                matchedShiftName: $resolvedSchedule->holidayName,
+                scheduledStart: null,
+                scheduledEnd: null,
+                rawLateMinutes: 0,
+                grossWorkedMinutes: $grossWorked,
+                netWorkedMinutes: $grossWorked,
+                requiredDailyMinutes: 0,
+                targetDurationMet: $grossWorked !== null ? true : null,
+                earlyLeaveMinutes: $grossWorked !== null ? 0 : null,
+                overtimeMinutes: $grossWorked,
+            );
+        }
+
+        if ($resolvedSchedule->workPattern === WorkSchedule::MODE_FLEXI) {
+            $requiredDaily = max(60, (int) ($resolvedSchedule->requiredDailyMinutes ?? 480));
+            $earliestTime = $resolvedSchedule->earliestCheckIn ?? '06:30';
+            $latestTime = $resolvedSchedule->latestCheckIn ?? '10:30';
+
+            $earliestWindow = $this->combineDateAndTime($checkIn, $earliestTime);
+            $latestWindow = $this->combineDateAndTime($checkIn, $latestTime);
+            if ($latestWindow->lessThan($earliestWindow)) {
+                $latestWindow = $latestWindow->addDay();
+            }
+
+            $rawLateMinutes = $checkIn->greaterThan($latestWindow)
+                ? (int) $latestWindow->diffInMinutes($checkIn)
+                : 0;
+            $tolerance = $this->applyLateTolerance($policy, $rawLateMinutes, $usedMonthlyLateMinutes, $toleranceOverride);
+
+            $grossWorked = null;
+            $netWorked = null;
+            $earlyLeave = null;
+            $overtime = null;
+            $targetMet = null;
+
+            if ($checkOut instanceof CarbonImmutable) {
+                $grossWorked = max(0, (int) $checkIn->diffInMinutes($checkOut));
+                $netWorked = $grossWorked;
+                $targetMet = $grossWorked >= $requiredDaily;
+                $earlyLeave = max(0, $requiredDaily - $grossWorked);
+                $overtime = max(0, $grossWorked - $requiredDaily);
+            }
+
+            return $this->buildEvaluationResult(
+                workPattern: AttendancePolicy::PATTERN_FLEXI,
+                isWorkingDay: true,
+                tolerance: $tolerance,
+                matchedShiftCode: null,
+                matchedShiftName: null,
+                scheduledStart: $earliestWindow,
+                scheduledEnd: $latestWindow,
+                rawLateMinutes: $rawLateMinutes,
+                grossWorkedMinutes: $grossWorked,
+                netWorkedMinutes: $netWorked,
+                requiredDailyMinutes: $requiredDaily,
+                targetDurationMet: $targetMet,
+                earlyLeaveMinutes: $earlyLeave,
+                overtimeMinutes: $overtime,
+            );
+        }
+
+        if ($resolvedSchedule->workPattern === WorkSchedule::MODE_SHIFT) {
+            $hasExplicitDifferentShift = $explicitShiftCode !== null
+                && trim($explicitShiftCode) !== ''
+                && ($resolvedSchedule->shiftCode === null
+                    || strtoupper(trim($explicitShiftCode)) !== strtoupper(trim($resolvedSchedule->shiftCode)));
+
+            if ($hasExplicitDifferentShift) {
+                return $this->evaluateShift(
+                    $policy,
+                    $checkIn,
+                    $checkOut,
+                    $usedMonthlyLateMinutes,
+                    true,
+                    $explicitShiftCode,
+                );
+            }
+
+            if ($resolvedSchedule->startTime !== null && $resolvedSchedule->endTime !== null) {
+                $shiftWindow = $this->pickBestAnchorForShift([
+                    'code' => $resolvedSchedule->shiftCode ?? 'SHIFT',
+                    'name' => $resolvedSchedule->shiftName ?? ($resolvedSchedule->shiftCode ?? 'Shift'),
+                    'start_time' => $resolvedSchedule->startTime,
+                    'end_time' => $resolvedSchedule->endTime,
+                    'crosses_midnight' => $resolvedSchedule->crossesMidnight,
+                ], $checkIn);
+
+                $scheduledStart = $shiftWindow['start'];
+                $scheduledEnd = $shiftWindow['end'];
+                $breakMinutes = max(0, $resolvedSchedule->breakMinutes);
+                $rawLateMinutes = $checkIn->greaterThan($scheduledStart)
+                    ? (int) $scheduledStart->diffInMinutes($checkIn)
+                    : 0;
+                $tolerance = $this->applyLateTolerance($policy, $rawLateMinutes, $usedMonthlyLateMinutes, $toleranceOverride);
+
+                $requiredDaily = max(0, (int) $scheduledStart->diffInMinutes($scheduledEnd) - $breakMinutes);
+                $grossWorked = null;
+                $netWorked = null;
+                $earlyLeave = null;
+                $overtime = null;
+                $targetMet = null;
+
+                if ($checkOut instanceof CarbonImmutable) {
+                    $grossWorked = max(0, (int) $checkIn->diffInMinutes($checkOut));
+                    $netWorked = max(0, $grossWorked - $breakMinutes);
+                    $earlyLeave = $checkOut->lessThan($scheduledEnd)
+                        ? (int) $checkOut->diffInMinutes($scheduledEnd)
+                        : 0;
+                    $overtime = $checkOut->greaterThan($scheduledEnd)
+                        ? (int) $scheduledEnd->diffInMinutes($checkOut)
+                        : 0;
+                    $targetMet = $netWorked >= $requiredDaily;
+                }
+
+                return $this->buildEvaluationResult(
+                    workPattern: AttendancePolicy::PATTERN_SHIFT,
+                    isWorkingDay: true,
+                    tolerance: $tolerance,
+                    matchedShiftCode: $resolvedSchedule->shiftCode,
+                    matchedShiftName: $resolvedSchedule->shiftName,
+                    scheduledStart: $scheduledStart,
+                    scheduledEnd: $scheduledEnd,
+                    rawLateMinutes: $rawLateMinutes,
+                    grossWorkedMinutes: $grossWorked,
+                    netWorkedMinutes: $netWorked,
+                    requiredDailyMinutes: $requiredDaily,
+                    targetDurationMet: $targetMet,
+                    earlyLeaveMinutes: $earlyLeave,
+                    overtimeMinutes: $overtime,
+                );
+            }
+
+            return $this->evaluateShift(
+                $policy,
+                $checkIn,
+                $checkOut,
+                $usedMonthlyLateMinutes,
+                true,
+                $resolvedSchedule->shiftCode,
+            );
+        }
+
+        // Default resolved daily mode: fixed window using the day's configured start/end/break.
+        $startTime = $resolvedSchedule->startTime ?? '08:00';
+        $endTime = $resolvedSchedule->endTime ?? '16:30';
+        $breakMinutes = max(0, $resolvedSchedule->breakMinutes);
+
+        $scheduledStart = $this->combineDateAndTime($checkIn, $startTime);
+        $scheduledEnd = $this->combineDateAndTime($checkIn, $endTime);
+
+        if ($resolvedSchedule->crossesMidnight || $scheduledEnd->lessThanOrEqualTo($scheduledStart)) {
+            $scheduledEnd = $scheduledEnd->addDay();
+        }
+
+        $rawLateMinutes = $checkIn->greaterThan($scheduledStart)
+            ? (int) $scheduledStart->diffInMinutes($checkIn)
+            : 0;
+        $tolerance = $this->applyLateTolerance($policy, $rawLateMinutes, $usedMonthlyLateMinutes, $toleranceOverride);
+
+        $grossWorked = null;
+        $netWorked = null;
+        $earlyLeave = null;
+        $overtime = null;
+        $requiredDaily = max(0, (int) $scheduledStart->diffInMinutes($scheduledEnd) - $breakMinutes);
+        $targetMet = null;
+
+        if ($checkOut instanceof CarbonImmutable) {
+            $grossWorked = max(0, (int) $checkIn->diffInMinutes($checkOut));
+            $netWorked = max(0, $grossWorked - $breakMinutes);
+            $earlyLeave = $checkOut->lessThan($scheduledEnd)
+                ? (int) $checkOut->diffInMinutes($scheduledEnd)
+                : 0;
+            $overtime = $checkOut->greaterThan($scheduledEnd)
+                ? (int) $scheduledEnd->diffInMinutes($checkOut)
+                : 0;
+            $targetMet = $netWorked >= $requiredDaily;
+        }
+
+        return $this->buildEvaluationResult(
+            workPattern: AttendancePolicy::PATTERN_FIXED,
+            isWorkingDay: true,
+            tolerance: $tolerance,
+            matchedShiftCode: null,
+            matchedShiftName: null,
+            scheduledStart: $scheduledStart,
+            scheduledEnd: $scheduledEnd,
+            rawLateMinutes: $rawLateMinutes,
+            grossWorkedMinutes: $grossWorked,
+            netWorkedMinutes: $netWorked,
+            requiredDailyMinutes: $requiredDaily,
+            targetDurationMet: $targetMet,
+            earlyLeaveMinutes: $earlyLeave,
+            overtimeMinutes: $overtime,
+        );
     }
 
     /**
@@ -681,8 +947,11 @@ class PolicyEvaluatorService
         AttendancePolicy $policy,
         int $rawLateMinutes,
         int $usedMonthlyLateMinutes,
+        ?int $dailyToleranceOverride = null,
     ): array {
-        $dailyTolerance = max(0, (int) ($policy->rules_json['late_tolerance_minutes'] ?? 0));
+        $dailyTolerance = $dailyToleranceOverride !== null
+            ? max(0, $dailyToleranceOverride)
+            : max(0, (int) ($policy->rules_json['late_tolerance_minutes'] ?? 0));
         $monthlyQuota = max(0, (int) ($policy->rules_json['monthly_late_tolerance_minutes'] ?? 0));
         $remainingBefore = max(0, $monthlyQuota - max(0, $usedMonthlyLateMinutes));
 

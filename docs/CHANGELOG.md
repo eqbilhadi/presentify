@@ -8,6 +8,32 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ### 2026-12-29
 
+#### Ditambah - Langkah 26.3: Integrasi `ScheduleResolverService` ke `PolicyEvaluatorService` & `AttendanceCheckInService`
+
+**Verifikasi (`[Backend Only]`):** `php artisan test --parallel --processes=4` -> **301 passed (4208 assertions)** (`111.18 detik`); `./vendor/bin/phpstan analyse --level=7` (`PolicyEvaluatorService.php`, `AttendanceCheckInService.php`, `CheckInController.php`) -> **0 error**; `./vendor/bin/pint --test` (4 berkas PHP Langkah 26.3) -> **passed**.
+
+- **Evaluasi Kebijakan Berbasis Jadwal Harian (`app/Services/Attendance/PolicyEvaluatorService.php`):**
+    - Menambahkan parameter opsional `?ResolvedDaySchedule $resolvedSchedule = null` pada `isWorkingDay()` dan `evaluate()` (tetap 100% *backward compatible* bila bernilai `null` atau `source === 'policy_fallback'`).
+    - Menangani evaluasi per mode harian: `off`/hari libur (`is_working_day = false`), `fixed` (mengikuti jam masuk/pulang/istirahat/toleransi hari tersebut, mis. Jumat pulang 15:00), `shift` (mendukung jam kustom maupun referensi `shift_code` serta shift lintas tengah malam `crosses_midnight`), dan `flexi` (mengikuti jendela check-in & `required_daily_minutes` hari tersebut).
+- **Integrasi Check-In, Check-Out & Workspace (`app/Services/Attendance/AttendanceCheckInService.php`, `app/Http/Controllers/Tenant/Attendance/CheckInController.php`):**
+    - Menginjeksi `ScheduleResolverService` ke `AttendanceCheckInService` untuk me-resolve jadwal efektif harian saat `checkIn()`, `checkOut()` (berdasarkan tanggal `check_in_at` agar akurat pada shift lintas tengah malam), dan `getWorkspaceData()`.
+    - Menyimpan `work_pattern`, `shift_code` efektif, serta `integrity_flags.schedule_source` (`override`, `holiday`, `member_schedule`, `unit_schedule`, `default_schedule`, `policy_fallback`) pada record presensi.
+    - Mengirim payload `todaySchedule` dari `CheckInController` ke halaman check-in tanpa mematahkan kontrak props sebelumnya.
+- **Feature Tests (`tests/Feature/Schedule/ScheduleCheckInIntegrationTest.php`):** 2 test (19 assertions) memverifikasi perbedaan check-out Jumat pendek (15:00) vs Senin reguler (16:30), payload `today_schedule`, roster override shift malam lintas tengah malam (`21:00–07:00`), serta kompatibilitas mundur `policy_fallback`.
+
+#### Ditambah - Langkah 25.2: `ScheduleScopeService` & `ScheduleResolverService` Single + Batch (Selesai Milestone 25)
+
+**Verifikasi (`[Backend Only]`):** `php artisan test --parallel --processes=4` -> **299 passed (4189 assertions)** (`112.11 detik`); `./vendor/bin/phpstan analyse --level=7` (`WorkSchedule.php`, `MemberSchedule.php`, `ScheduleScopeService.php`, `ScheduleResolverService.php`) -> **0 error**; `./vendor/bin/pint --test` (5 berkas PHP Langkah 25.2) -> **passed**.
+
+- **Scoping Manajemen Jadwal (`app/Services/Schedule/ScheduleScopeService.php`):**
+    - Menentukan cakupan `all` (`superadmin_saas`, `admin_tenant`, atau `leave.approve_all_units`), `unit` (`verifier` berizin `schedules.view` meliputi unit dipimpin/sendiri + turunan aktif + unit delegasi aktif via `DelegationService` & `UnitHierarchyService`), dan `none`.
+    - Menyediakan `scopeManageableMembers()`, `canManageUnit()`, `canManageMember()`, serta `assertCanManageMember()` yang melempar `AuthorizationException` (`403`) bila `verifier` mengakses pegawai di luar unit cakupannya.
+- **Resolver Jadwal 5 Tingkat Prioritas (`app/Services/Schedule/ScheduleResolverService.php`):**
+    - Mengimplementasikan `resolveForMemberOnDate()` dan metode batch bebas N+1 `resolveForMembersInRange()` (jumlah query tetap `<= 8` untuk seluruh kombinasi pegawai x rentang tanggal).
+    - Menegakkan urutan prioritas eksak: `1. Roster Override Tanggal (att_schedule_overrides)` > `2. Kalender Hari Libur (att_holidays, mendukung is_recurring & spesifisitas hierarki unit)` > `3. Jadwal Mingguan Individu (att_member_schedules bermasa efektif)` > `4. Template Jadwal Unit terdekat / Default global (att_work_schedules)` > `5. Fallback att_policies`.
+    - Mendukung resolusi otomatis definisi `shift_code` lintas tengah malam (`crosses_midnight`) dari `policy.rules_json.shifts`.
+- **Feature Tests (`tests/Feature/Schedule/ScheduleResolverTest.php`):** 3 test (63 assertions) memverifikasi 5 tingkat prioritas, konflik hari libur vs roster kerja shift malam, libur berulang tahunan & per unit, pewarisan template induk unit, rentang `effective_from`/`effective_to`, jaminan bebas N+1 pada batch resolver, dan proteksi scoping `ScheduleScopeService`.
+
 #### Ditambah - Langkah 25.1: Migrasi 4 Tabel Tenant, Eloquent Models, DTO & RBAC Jadwal (PRD F6.1 & F6.2)
 
 **Verifikasi (`[Backend Only]`):** `php artisan test --parallel --processes=4` -> **296 passed (4126 assertions)** (`144.81 detik`); `./vendor/bin/phpstan analyse --level=7` (7 berkas Model, DTO & Seeder Langkah 25.1) -> **0 error**; `./vendor/bin/pint --test` (12 berkas PHP Langkah 25.1) -> **passed**.

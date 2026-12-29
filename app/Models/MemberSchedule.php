@@ -15,7 +15,7 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property int $member_id
  * @property int|null $work_schedule_id
- * @property array<string, array<string, mixed>>|null $custom_weekly_days_json
+ * @property array<int|string, array<string, mixed>>|null $custom_weekly_days_json
  * @property Carbon $effective_from
  * @property Carbon|null $effective_to
  * @property string|null $notes

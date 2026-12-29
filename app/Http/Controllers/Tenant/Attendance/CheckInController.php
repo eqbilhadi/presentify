@@ -37,6 +37,7 @@ class CheckInController extends Controller
         return Inertia::render('tenant/attendance/check-in', [
             'currentMember' => $workspace['current_member'],
             'activePolicy' => $workspace['active_policy'],
+            'todaySchedule' => $workspace['today_schedule'],
             'todayAttendance' => $workspace['today_attendance'],
             'recentHistory' => $workspace['recent_history'],
             'serverTime' => $workspace['server_time'],
