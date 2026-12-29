@@ -15,9 +15,9 @@ class MarkAbsentAttendanceCommand extends Command
     protected $signature = 'attendance:mark-absent
         {--date= : Tanggal target (YYYY-MM-DD, default kemarin)}
         {--tenant= : Slug atau ID tenant tertentu}
-        {--include-weekends : Sertakan hari Sabtu dan Minggu}';
+        {--include-weekends : Tetap proses pegawai terjadwal akhir pekan meski hanya memakai kebijakan fallback}';
 
-    protected $description = 'Menandai pegawai aktif tanpa catatan kehadiran/izin sebagai alpa (absent) pada setiap tenant aktif.';
+    protected $description = 'Menandai pegawai aktif terjadwal kerja tanpa catatan kehadiran/izin sebagai alpa (absent) pada setiap tenant aktif.';
 
     public function __construct(
         private readonly AttendanceAbsenceService $absenceService,
@@ -34,7 +34,9 @@ class MarkAbsentAttendanceCommand extends Command
             ? CarbonImmutable::parse($dateOption, $timezone)->startOfDay()
             : CarbonImmutable::now($timezone)->subDay()->startOfDay();
 
-        $skipWeekends = ! (bool) $this->option('include-weekends');
+        // Per-member ResolvedDaySchedule determines weekend working vs off status;
+        // --include-weekends is kept for CLI backward compatibility.
+        $skipWeekends = false;
         $tenantFilter = $this->option('tenant');
 
         $query = Tenant::query()->where('is_active', true);
@@ -68,11 +70,13 @@ class MarkAbsentAttendanceCommand extends Command
                 $totalMarked += $result['marked'];
 
                 $this->line(sprintf(
-                    '[%s] %s -> alpa: %d, izin tersinkron: %d, dilewati: %d',
+                    '[%s] %s -> alpa: %d, izin tersinkron: %d, libur: %d, off: %d, dilewati: %d',
                     $tenant->slug,
                     $result['date'],
                     $result['marked'],
                     $result['leave_synced'],
+                    $result['holiday_skipped'],
+                    $result['off_skipped'],
                     $result['skipped'],
                 ));
             } finally {

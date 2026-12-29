@@ -8,6 +8,20 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ### 2026-12-29
 
+#### Ditambah - Langkah 26.4: Integrasi `ScheduleResolverService` ke `AttendanceAbsenceService`, `MarkAbsentAttendanceCommand` & `DailyAttendanceDashboardService` (Selesai Milestone 26)
+
+**Verifikasi:** `php artisan test --parallel --processes=4` -> **303 passed (4304 assertions)** (`125.56 detik`); `./vendor/bin/phpstan analyse --level=7` (`AttendanceAbsenceService.php`, `MarkAbsentAttendanceCommand.php`, `DailyAttendanceDashboardService.php`) -> **0 error**; `./vendor/bin/pint --test` (4 berkas PHP Langkah 26.4) -> **passed**; `npm run types:check` -> **0 error**; `npx vp check resources/js/pages/dashboard.tsx` -> **0 warning/error**; `npm run build` -> **2779 modules transformed** (`built in 3m 32s`).
+
+- **Penandaan Alpa Berbasis Jadwal Per Pegawai (`app/Services/Attendance/AttendanceAbsenceService.php`, `app/Console/Commands/Attendance/MarkAbsentAttendanceCommand.php`):**
+    - Mengganti pengecekan kaku `isWeekend()` dengan resolusi batch bebas N+1 via `ScheduleResolverService::resolveForMembersInRange()`.
+    - Pegawai pada hari libur (`isHoliday === true`) atau libur jadwal mingguan/roster `off` (`isWorkingDay === false`) dilewati tanpa ditandai `absent` (dilaporkan pada `holiday_skipped` dan `off_skipped`), sementara pegawai terjadwal masuk pada Sabtu/Minggu atau memiliki roster override `working`/`shift` pada hari libur tetap diproses serta menyimpan `work_pattern`, `shift_code`, dan `integrity_flags.auto_absent.schedule_source`.
+    - Mempertahankan opsi CLI `--include-weekends` demi kompatibilitas mundur skrip terjadwal.
+- **Dashboard Kehadiran Harian (`app/Services/Tenant/Dashboard/DailyAttendanceDashboardService.php`, `resources/js/pages/dashboard.tsx`):**
+    - Mengintegrasikan `ScheduleResolverService` ke agregasi `SCOPE_ALL`/`SCOPE_UNIT` (batch) dan `SCOPE_SELF` (pribadi).
+    - Pegawai yang sedang libur nasional (`isHoliday`) atau libur jadwal (`!isWorkingDay`) tidak dimasukkan ke daftar `not_checked_in` maupun penyebut `attendance_rate`, serta memisahkan metrik `holiday_count` dan `scheduled_off_count` (termasuk tampilan penyebut *Hadir* dan sub-keterangan KPI di `dashboard.tsx`).
+    - Pada mode pribadi (`SCOPE_SELF`), hari libur nasional dan hari libur jadwal ditampilkan sebagai `holiday` / `scheduled_off` dengan `not_checked_in_count = 0`.
+- **Feature Tests (`tests/Feature/Schedule/ScheduleAbsenceAndDashboardIntegrationTest.php`):** 2 test (96 assertions) memverifikasi kombinasi jadwal 5 hari vs 6 hari, roster override `working`/`off`/`shift` pada Sabtu dan hari libur nasional pada `attendance:mark-absent`, serta akurasi metrik `holiday_count`, `scheduled_off_count`, `not_checked_in`, dan `SCOPE_SELF` pada `/dashboard`.
+
 #### Ditambah - Langkah 26.3: Integrasi `ScheduleResolverService` ke `PolicyEvaluatorService` & `AttendanceCheckInService`
 
 **Verifikasi (`[Backend Only]`):** `php artisan test --parallel --processes=4` -> **301 passed (4208 assertions)** (`111.18 detik`); `./vendor/bin/phpstan analyse --level=7` (`PolicyEvaluatorService.php`, `AttendanceCheckInService.php`, `CheckInController.php`) -> **0 error**; `./vendor/bin/pint --test` (4 berkas PHP Langkah 26.3) -> **passed**.

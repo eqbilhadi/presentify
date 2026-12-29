@@ -47,6 +47,7 @@ type DailyMetrics = {
     late_count: number;
     leave_count: number;
     holiday_count: number;
+    scheduled_off_count: number;
     absent_count: number;
     not_checked_in_count: number;
     attendance_rate: number;
@@ -723,7 +724,8 @@ export default function Dashboard({
               0,
               metrics.total_members -
                   metrics.leave_count -
-                  metrics.holiday_count,
+                  metrics.holiday_count -
+                  (metrics.scheduled_off_count ?? 0),
           )
         : 0;
     const totalCheckInsForChart = hourlyCheckIns.reduce(
@@ -734,7 +736,12 @@ export default function Dashboard({
         (slice) => slice.count > 0,
     );
     const donutCenterTotal = metrics
-        ? Math.max(0, metrics.total_members - metrics.holiday_count)
+        ? Math.max(
+              0,
+              metrics.total_members -
+                  metrics.holiday_count -
+                  (metrics.scheduled_off_count ?? 0),
+          )
         : 0;
 
     return (
@@ -820,9 +827,14 @@ export default function Dashboard({
                             value={metrics.leave_count}
                             icon={FileText}
                             description={
-                                metrics.holiday_count > 0
-                                    ? `${formatNumber(metrics.holiday_count)} tercatat hari libur`
-                                    : `Disetujui aktif pada tanggal ini`
+                                metrics.holiday_count > 0 &&
+                                (metrics.scheduled_off_count ?? 0) > 0
+                                    ? `${formatNumber(metrics.holiday_count)} hari libur, ${formatNumber(metrics.scheduled_off_count)} libur jadwal`
+                                    : metrics.holiday_count > 0
+                                      ? `${formatNumber(metrics.holiday_count)} tercatat hari libur`
+                                      : (metrics.scheduled_off_count ?? 0) > 0
+                                        ? `${formatNumber(metrics.scheduled_off_count)} terjadwal libur`
+                                        : 'Disetujui aktif pada tanggal ini'
                             }
                         />
 

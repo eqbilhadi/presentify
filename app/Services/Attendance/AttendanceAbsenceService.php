@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace App\Services\Attendance;
 
+use App\Data\Schedule\ResolvedDaySchedule;
 use App\Models\Attendance;
 use App\Models\AttendancePolicy;
 use App\Models\LeaveRequest;
 use App\Models\Member;
 use App\Services\Audit\AuditTrailService;
+use App\Services\Schedule\ScheduleResolverService;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 
@@ -25,6 +27,7 @@ class AttendanceAbsenceService
     public function __construct(
         private readonly PolicyManagementService $policyManagementService,
         private readonly AuditTrailService $auditTrailService,
+        private readonly ScheduleResolverService $scheduleResolverService,
     ) {}
 
     /**
@@ -122,27 +125,26 @@ class AttendanceAbsenceService
     }
 
     /**
-     * Marks active members without any attendance/leave record on the given date as 'absent'.
+     * Marks active members without any attendance/leave record on the given date as 'absent',
+     * respecting per-member resolved daily schedules (overrides, holidays, weekly schedules, and policy fallback).
      *
-     * @return array{date: string, marked: int, leave_synced: int, skipped: int}
+     * @return array{
+     *     date: string,
+     *     marked: int,
+     *     leave_synced: int,
+     *     holiday_skipped: int,
+     *     off_skipped: int,
+     *     skipped: int,
+     * }
      */
     public function markAbsentForDate(
         CarbonInterface $date,
-        bool $skipWeekends = true,
+        bool $skipWeekends = false,
     ): array {
         $targetDate = CarbonImmutable::instance($date)
             ->setTimezone(AttendancePolicy::resolveTimezone())
             ->startOfDay();
         $dateString = $targetDate->toDateString();
-
-        if ($skipWeekends && $targetDate->isWeekend()) {
-            return [
-                'date' => $dateString,
-                'marked' => 0,
-                'leave_synced' => 0,
-                'skipped' => 0,
-            ];
-        }
 
         $activeMembers = Member::query()
             ->where('is_active', true)
@@ -154,9 +156,17 @@ class AttendanceAbsenceService
                 'date' => $dateString,
                 'marked' => 0,
                 'leave_synced' => 0,
+                'holiday_skipped' => 0,
+                'off_skipped' => 0,
                 'skipped' => 0,
             ];
         }
+
+        $resolvedSchedulesByMember = $this->scheduleResolverService->resolveForMembersInRange(
+            $activeMembers,
+            $targetDate,
+            $targetDate,
+        );
 
         /** @var array<int, int> $existingMemberIds */
         $existingMemberIds = Attendance::query()
@@ -175,8 +185,11 @@ class AttendanceAbsenceService
 
         $marked = 0;
         $leaveSynced = 0;
+        $holidaySkipped = 0;
+        $offSkipped = 0;
         $skipped = 0;
         $markedAtIso = CarbonImmutable::now()->toIso8601String();
+        $isWeekend = $targetDate->isWeekend();
 
         foreach ($activeMembers as $member) {
             if (isset($existingLookup[$member->id])) {
@@ -192,17 +205,70 @@ class AttendanceAbsenceService
                 continue;
             }
 
-            $policy = $this->policyManagementService->resolvePolicyForMember($member);
+            $resolved = $resolvedSchedulesByMember[$member->id][$dateString] ?? null;
 
-            Attendance::withoutAuditing(function () use ($member, $policy, $dateString, $markedAtIso): void {
+            if ($resolved instanceof ResolvedDaySchedule) {
+                if ($resolved->isHoliday) {
+                    $holidaySkipped++;
+                    $skipped++;
+
+                    continue;
+                }
+
+                if (! $resolved->isWorkingDay) {
+                    $offSkipped++;
+                    $skipped++;
+
+                    continue;
+                }
+
+                if ($skipWeekends && $isWeekend && $resolved->source === ResolvedDaySchedule::SOURCE_POLICY_FALLBACK) {
+                    $offSkipped++;
+                    $skipped++;
+
+                    continue;
+                }
+            } elseif ($skipWeekends && $isWeekend) {
+                $offSkipped++;
+                $skipped++;
+
+                continue;
+            }
+
+            $policy = $resolved instanceof ResolvedDaySchedule && $resolved->policy instanceof AttendancePolicy
+                ? $resolved->policy
+                : $this->policyManagementService->resolvePolicyForMember($member);
+
+            $resolvedPattern = $resolved instanceof ResolvedDaySchedule
+                && in_array($resolved->workPattern, [
+                    AttendancePolicy::PATTERN_FIXED,
+                    AttendancePolicy::PATTERN_SHIFT,
+                    AttendancePolicy::PATTERN_FLEXI,
+                ], true)
+                ? $resolved->workPattern
+                : ($policy instanceof AttendancePolicy ? $policy->work_pattern : AttendancePolicy::PATTERN_FIXED);
+
+            $shiftCode = $resolved instanceof ResolvedDaySchedule ? $resolved->shiftCode : null;
+            $scheduleSource = $resolved instanceof ResolvedDaySchedule
+                ? $resolved->source
+                : ResolvedDaySchedule::SOURCE_POLICY_FALLBACK;
+
+            Attendance::withoutAuditing(function () use (
+                $member,
+                $policy,
+                $dateString,
+                $markedAtIso,
+                $resolvedPattern,
+                $shiftCode,
+                $scheduleSource,
+            ): void {
                 Attendance::query()->create([
                     'member_id' => $member->id,
                     'unit_id' => $member->unit_id,
                     'policy_id' => $policy?->id,
                     'attendance_date' => $dateString,
-                    'work_pattern' => $policy instanceof AttendancePolicy
-                        ? $policy->work_pattern
-                        : AttendancePolicy::PATTERN_FIXED,
+                    'work_pattern' => $resolvedPattern,
+                    'shift_code' => $shiftCode,
                     'status' => Attendance::STATUS_ABSENT,
                     'late_minutes' => 0,
                     'early_leave_minutes' => 0,
@@ -211,6 +277,7 @@ class AttendanceAbsenceService
                     'integrity_flags' => [
                         'auto_absent' => [
                             'marked_at' => $markedAtIso,
+                            'schedule_source' => $scheduleSource,
                         ],
                     ],
                     'notes' => 'Ditandai alpa otomatis karena tidak ada catatan kehadiran.',
@@ -230,6 +297,8 @@ class AttendanceAbsenceService
                     'date' => $dateString,
                     'marked_count' => $marked,
                     'leave_synced_count' => $leaveSynced,
+                    'holiday_skipped_count' => $holidaySkipped,
+                    'off_skipped_count' => $offSkipped,
                     'skipped_count' => $skipped,
                 ],
             );
@@ -239,6 +308,8 @@ class AttendanceAbsenceService
             'date' => $dateString,
             'marked' => $marked,
             'leave_synced' => $leaveSynced,
+            'holiday_skipped' => $holidaySkipped,
+            'off_skipped' => $offSkipped,
             'skipped' => $skipped,
         ];
     }

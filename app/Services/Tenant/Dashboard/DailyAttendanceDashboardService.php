@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Tenant\Dashboard;
 
+use App\Data\Schedule\ResolvedDaySchedule;
 use App\Models\Attendance;
 use App\Models\AttendancePolicy;
 use App\Models\LeaveRequest;
@@ -12,6 +13,7 @@ use App\Models\Unit;
 use App\Models\User;
 use App\Services\Organization\DelegationService;
 use App\Services\Organization\UnitHierarchyService;
+use App\Services\Schedule\ScheduleResolverService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -55,6 +57,7 @@ class DailyAttendanceDashboardService
     public function __construct(
         private readonly DelegationService $delegationService,
         private readonly UnitHierarchyService $unitHierarchyService,
+        private readonly ScheduleResolverService $scheduleResolverService,
     ) {}
 
     /**
@@ -75,6 +78,7 @@ class DailyAttendanceDashboardService
      *         late_count: int,
      *         leave_count: int,
      *         holiday_count: int,
+     *         scheduled_off_count: int,
      *         absent_count: int,
      *         not_checked_in_count: int,
      *         attendance_rate: float,
@@ -204,11 +208,15 @@ class DailyAttendanceDashboardService
 
         $attendanceByMember = $attendances->keyBy('member_id');
         $leaveByMember = $approvedLeaves->keyBy('member_id');
+        $resolvedSchedulesByMember = $members->isEmpty()
+            ? []
+            : $this->scheduleResolverService->resolveForMembersInRange($members, $selectedDate, $selectedDate);
 
         $onTimeCount = 0;
         $lateCount = 0;
         $leaveCount = 0;
         $holidayCount = 0;
+        $scheduledOffCount = 0;
         $absentCount = 0;
         $totalLateMinutes = 0;
 
@@ -220,6 +228,7 @@ class DailyAttendanceDashboardService
             $attendance = $attendanceByMember->get($member->id);
             /** @var LeaveRequest|null $leave */
             $leave = $leaveByMember->get($member->id);
+            $resolvedSchedule = $resolvedSchedulesByMember[$member->id][$dateString] ?? null;
 
             if ($attendance instanceof Attendance && $attendance->check_in_at !== null) {
                 $isLate = $attendance->status === Attendance::STATUS_LATE || $attendance->late_minutes > 0;
@@ -263,6 +272,20 @@ class DailyAttendanceDashboardService
                 continue;
             }
 
+            if ($resolvedSchedule instanceof ResolvedDaySchedule) {
+                if ($resolvedSchedule->isHoliday) {
+                    $holidayCount++;
+
+                    continue;
+                }
+
+                if (! $resolvedSchedule->isWorkingDay) {
+                    $scheduledOffCount++;
+
+                    continue;
+                }
+            }
+
             $notCheckedIn[] = [
                 'member_id' => $member->id,
                 'name' => $member->name,
@@ -277,7 +300,8 @@ class DailyAttendanceDashboardService
         $totalMembers = $members->count();
         $presentCount = $onTimeCount + $lateCount;
         $notCheckedInCount = count($notCheckedIn);
-        $expectedCount = max(0, $totalMembers - $leaveCount - $holidayCount);
+        $nonWorkingCount = $holidayCount + $scheduledOffCount;
+        $expectedCount = max(0, $totalMembers - $leaveCount - $nonWorkingCount);
         $attendanceRate = $expectedCount > 0
             ? round(($presentCount / $expectedCount) * 100, 1)
             : 0.0;
@@ -296,7 +320,7 @@ class DailyAttendanceDashboardService
             lateCount: $lateCount,
             leaveCount: $leaveCount,
             notCheckedInCount: $notCheckedInCount,
-            totalMembers: max(1, $totalMembers - $holidayCount),
+            totalMembers: max(1, $totalMembers - $nonWorkingCount),
         );
 
         $liveFeed = $checkedInRows
@@ -332,6 +356,7 @@ class DailyAttendanceDashboardService
                 'late_count' => $lateCount,
                 'leave_count' => $leaveCount,
                 'holiday_count' => $holidayCount,
+                'scheduled_off_count' => $scheduledOffCount,
                 'absent_count' => $absentCount,
                 'not_checked_in_count' => $notCheckedInCount,
                 'attendance_rate' => $attendanceRate,
@@ -636,6 +661,7 @@ class DailyAttendanceDashboardService
      *         late_count: int,
      *         leave_count: int,
      *         holiday_count: int,
+     *         scheduled_off_count: int,
      *         absent_count: int,
      *         not_checked_in_count: int,
      *         attendance_rate: float,
@@ -713,6 +739,8 @@ class DailyAttendanceDashboardService
             ? (self::LEAVE_TYPE_LABELS[$activeLeave->request_type] ?? ucfirst($activeLeave->request_type))
             : null;
 
+        $resolvedSchedule = $this->scheduleResolverService->resolveForMemberOnDate($member, $selectedDate);
+
         $status = 'pending';
         $statusLabel = $isToday ? 'Belum Check-In' : 'Belum Tercatat';
 
@@ -722,6 +750,14 @@ class DailyAttendanceDashboardService
         } elseif ($activeLeave instanceof LeaveRequest) {
             $status = Attendance::STATUS_LEAVE;
             $statusLabel = "Izin / Cuti ({$leaveLabel})";
+        } elseif ($resolvedSchedule->isHoliday) {
+            $status = Attendance::STATUS_HOLIDAY;
+            $statusLabel = $resolvedSchedule->holidayName !== null
+                ? "Hari Libur ({$resolvedSchedule->holidayName})"
+                : 'Hari Libur';
+        } elseif (! $resolvedSchedule->isWorkingDay) {
+            $status = 'scheduled_off';
+            $statusLabel = 'Hari Libur Jadwal';
         }
 
         $checkInLocal = $todayAttendance?->check_in_at !== null
@@ -771,7 +807,14 @@ class DailyAttendanceDashboardService
         $lateCount = $isLateToday ? 1 : 0;
         $onTimeCount = $presentCount - $lateCount;
         $leaveCount = $status === Attendance::STATUS_LEAVE ? 1 : 0;
-        $notCheckedInCount = $presentCount === 0 && $leaveCount === 0 && $status !== Attendance::STATUS_HOLIDAY ? 1 : 0;
+        $holidayCount = $status === Attendance::STATUS_HOLIDAY ? 1 : 0;
+        $scheduledOffCount = $status === 'scheduled_off' ? 1 : 0;
+        $notCheckedInCount = $presentCount === 0
+            && $leaveCount === 0
+            && $holidayCount === 0
+            && $scheduledOffCount === 0
+            ? 1
+            : 0;
 
         return [
             'has_access' => true,
@@ -787,7 +830,8 @@ class DailyAttendanceDashboardService
                 'on_time_count' => $onTimeCount,
                 'late_count' => $lateCount,
                 'leave_count' => $leaveCount,
-                'holiday_count' => $status === Attendance::STATUS_HOLIDAY ? 1 : 0,
+                'holiday_count' => $holidayCount,
+                'scheduled_off_count' => $scheduledOffCount,
                 'absent_count' => $status === Attendance::STATUS_ABSENT ? 1 : 0,
                 'not_checked_in_count' => $notCheckedInCount,
                 'attendance_rate' => $presentCount > 0 ? 100.0 : 0.0,

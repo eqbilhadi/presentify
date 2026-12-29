@@ -213,7 +213,7 @@ Service inti `App\Services\Schedule\ScheduleResolverService::resolveForMemberOnD
     - Feature test check-in/out dengan jadwal Jumat pendek, roster override shift malam, dan fallback kebijakan lama.
     - **Verifikasi:** `php artisan test --parallel --processes=4`, `./vendor/bin/phpstan analyse --level=7` (targeted), `./vendor/bin/pint --test` (targeted).
 
-- [ ] **Langkah 26.4 `[Backend Only]`: Integrasi ke `AttendanceAbsenceService`, `MarkAbsentAttendanceCommand` & `DailyAttendanceDashboardService`**
+- [x] **Langkah 26.4 `[Backend Only]`: Integrasi ke `AttendanceAbsenceService`, `MarkAbsentAttendanceCommand` & `DailyAttendanceDashboardService`**
     - Perbarui `AttendanceAbsenceService::markAbsentForDate()` (gunakan `resolveForMembersInRange()`):
         - Ganti pengecekan kaku `isWeekend()` menjadi pengecekan per pegawai berbasis `ResolvedDaySchedule`:
             - Jika `is_holiday === true` (kecuali ditimpa roster `working`/`shift`) -> catat atau lewati sebagai `holiday` (jangan ditandai `absent`!).
