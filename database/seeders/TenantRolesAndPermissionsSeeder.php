@@ -41,6 +41,21 @@ class TenantRolesAndPermissionsSeeder extends Seeder
         'dashboard.unit-analytics.view',
     ];
 
+    /** @var array<int, string> */
+    private const SCHEDULE_PERMISSIONS = [
+        'schedule_templates.view',
+        'schedule_templates.create',
+        'schedule_templates.update',
+        'schedule_templates.delete',
+        'holidays.view',
+        'holidays.create',
+        'holidays.update',
+        'holidays.delete',
+        'schedules.view',
+        'schedules.assign',
+        'my_schedule.view',
+    ];
+
     public function run(): void
     {
         app(PermissionRegistrar::class)->forgetCachedPermissions();
@@ -77,24 +92,40 @@ class TenantRolesAndPermissionsSeeder extends Seeder
             $dashboardPermissionIds[$permissionName] = $permission->id;
         }
 
+        /** @var array<string, string> $schedulePermissionIds */
+        $schedulePermissionIds = [];
+
+        foreach (self::SCHEDULE_PERMISSIONS as $permissionName) {
+            $permission = Permission::query()->firstOrCreate(
+                ['name' => $permissionName, 'guard_name' => 'web'],
+                ['group' => 'Jadwal & Hari Libur'],
+            );
+            $schedulePermissionIds[$permissionName] = $permission->id;
+        }
+
         $allStandaloneIds = array_values($permissionIdsByName);
         $allDashboardIds = array_values($dashboardPermissionIds);
+        $allScheduleIds = array_values($schedulePermissionIds);
 
         $roles['superadmin_saas']->permissions()->syncWithoutDetaching(
-            array_merge($allStandaloneIds, $allDashboardIds),
+            array_merge($allStandaloneIds, $allDashboardIds, $allScheduleIds),
         );
         $roles['admin_tenant']->permissions()->syncWithoutDetaching(
-            array_merge($allStandaloneIds, $allDashboardIds),
+            array_merge($allStandaloneIds, $allDashboardIds, $allScheduleIds),
         );
 
         $roles['verifier']->permissions()->syncWithoutDetaching([
             $dashboardPermissionIds['dashboard.daily.view'],
             $dashboardPermissionIds['dashboard.approvals.view'],
             $dashboardPermissionIds['dashboard.unit-analytics.view'],
+            $schedulePermissionIds['schedules.view'],
+            $schedulePermissionIds['schedules.assign'],
+            $schedulePermissionIds['my_schedule.view'],
         ]);
 
         $roles['member']->permissions()->syncWithoutDetaching([
             $dashboardPermissionIds['dashboard.daily.view'],
+            $schedulePermissionIds['my_schedule.view'],
         ]);
 
         $roles['kiosk']->permissions()->syncWithoutDetaching([

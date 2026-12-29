@@ -4,6 +4,29 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ---
 
+## [Unreleased] - Fase 6: Jadwal Presensi Mingguan Dinamis, Roster Shift & Kalender Hari Libur
+
+### 2026-12-29
+
+#### Ditambah - Langkah 25.1: Migrasi 4 Tabel Tenant, Eloquent Models, DTO & RBAC Jadwal (PRD F6.1 & F6.2)
+
+**Verifikasi (`[Backend Only]`):** `php artisan test --parallel --processes=4` -> **296 passed (4126 assertions)** (`144.81 detik`); `./vendor/bin/phpstan analyse --level=7` (7 berkas Model, DTO & Seeder Langkah 25.1) -> **0 error**; `./vendor/bin/pint --test` (12 berkas PHP Langkah 25.1) -> **passed**.
+
+- **4 Migrasi Database Tenant (`database/migrations/tenant/2026_12_29_000001..000004`):**
+    - `att_holidays`: kalender hari libur nasional/cuti bersama/instansi dengan dukungan `is_recurring` dan cakupan opsional `unit_id`.
+    - `att_work_schedules`: template jadwal mingguan reusable (`weekly_days_json`, `code` unik, `unit_id`, `policy_id`, `is_default`, `is_active`).
+    - `att_member_schedules`: penugasan jadwal mingguan individu bermasa berlaku (`effective_from`, `effective_to`, `work_schedule_id`, `custom_weekly_days_json`).
+    - `att_schedule_overrides`: roster harian per tanggal (`working`/`off`/`shift`, `shift_code`, `start_time`, `end_time`, `break_minutes`, `crosses_midnight`, unique `['member_id', 'schedule_date']`).
+- **4 Model Eloquent & Value Object (`app/Models/Holiday.php`, `WorkSchedule.php`, `MemberSchedule.php`, `ScheduleOverride.php`, `app/Data/Schedule/ResolvedDaySchedule.php`):**
+    - Seluruh model menggunakan trait `Auditable`, `protected $table`, typed casts, relasi penuh, dan tanpa `CentralConnection` agar otomatis terisolasi per database tenant.
+    - `ResolvedDaySchedule` menyediakan struktur readonly terketik ketat beserta `toArray()` untuk kontrak resolver jadwal di Langkah 25.2+.
+- **RBAC & Sidebar Menu Tenant (`database/seeders/TenantRolesAndPermissionsSeeder.php`, `database/seeders/TenantMenuSeeder.php`):**
+    - Menambahkan 11 izin granular (`schedule_templates.*`, `holidays.*`, `schedules.view`, `schedules.assign`, `my_schedule.view`) sesuai matriks peran (`admin_tenant`/`superadmin_saas` penuh, `verifier` untuk `schedules.*` & `my_schedule.view`, `member` untuk `my_schedule.view`, `kiosk` tanpa akses).
+    - Menambahkan grup menu collapsible **Jadwal & Hari Libur** dengan 4 child (*Jadwal Saya*, *Roster Mingguan*, *Template Jadwal*, *Kalender Hari Libur*) secara idempoten dengan invalidasi cache `MenuService`.
+- **Feature Tests (`tests/Feature/Schedule/ScheduleFoundationTest.php`):** 2 test (81 assertions) memverifikasi keempat tabel & relasi, unique constraint `(member_id, schedule_date)`, serialisasi `ResolvedDaySchedule`, matriks 11 permission, visibilitas menu per peran, dan idempotensi seeding ulang.
+
+---
+
 ## [Unreleased] - Fase 5: Modular Multi-Dashboard & Restrukturisasi Sidebar
 
 ### 2026-12-28

@@ -2,7 +2,7 @@
 
 **Tech Stack:** Laravel 13, stancl/tenancy, spatie/laravel-permission, Inertia.js v3, React 19, shadcn/ui, Tailwind CSS v4, Wayfinder  
 **Target Pengguna:** Instansi Pemerintah, Sekolah/Kampus, Klinik/RS, Perusahaan Swasta, & Bisnis Berbasis Shift  
-**Status Dokumen:** Draft v1.3 (Modular Multi-Dashboard & Restrukturisasi Sidebar Terintegrasi)
+**Status Dokumen:** Draft v1.4 (Jadwal Presensi Mingguan Dinamis, Roster Shift & Kalender Hari Libur Terintegrasi)
 
 ## 1. Ringkasan Eksekutif & Visi Produk
 
@@ -110,11 +110,28 @@ Modul RBAC bersifat **Universal** (berjalan di Central DB untuk pengelola SaaS m
     - *Analitik Unit & Disiplin* (`/dashboard/unit-analytics`): Tren kehadiran multi-bulan, perbandingan disiplin antar-unit (`org_units`), beban lembur per unit, dan cakupan kebijakan (`att_policies`).
 - **F5.4 Granular Dashboard RBAC, AI Shortcut & Caching:** Pengaturan hak akses per sub-dashboard sesuai peran (termasuk scoping otomatis berdasarkan unit kerja untuk `verifier` dan data pribadi untuk `member`), tombol pintas *"Tanya AI"* menuju Command Bar pada tiap dashboard Tenant, serta *short-TTL caching* untuk menjaga responsivitas agregasi grafik.
 
-### Fase 6: Analitik Prediktif & Enterprise
+### Fase 6: Jadwal Presensi Mingguan Dinamis, Roster Shift & Kalender Hari Libur
 
-- **F6.1 Early Warning System (_Burnout_ & Kedisiplinan):** Analisis tren mingguan untuk mendeteksi perubahan pola mikro keterlambatan atau jam pulang tidak wajar.
-- **F6.2 AI Shift & Roster Optimizer:** Rekomendasi penyusunan jadwal shift otomatis berbasis histori ketidakhadiran musiman.
-- **F6.3 AI Briefing Pimpinan:** Ringkasan otomatis kondisi kehadiran per unit kerja dalam 2–3 kalimat melalui Laravel Scheduler/Queue.
+- **F6.1 Template Jadwal Mingguan & Kalender Hari Libur (`att_work_schedules`, `att_holidays`):**
+    - Template jadwal mingguan yang dapat dipakai ulang berisi konfigurasi berbeda per hari dalam seminggu (Senin sampai Minggu: jam masuk/pulang `fixed`, `shift`, `flexi`, atau `off`/libur, durasi istirahat, dan toleransi telat).
+    - Template dapat ditetapkan sebagai default tenant atau terikat ke unit kerja tertentu (`org_units`) dengan pewarisan hierarki.
+    - Kalender hari libur nasional, cuti bersama, atau libur instansi (`att_holidays`) termasuk dukungan libur berulang tahunan (`is_recurring`) dan cakupan opsional per unit.
+- **F6.2 Penugasan Jadwal Individu & Roster Override Per Tanggal (`att_member_schedules`, `att_schedule_overrides`):**
+    - Penugasan template jadwal mingguan atau override jadwal mingguan kustom per karyawan dengan masa berlaku efektif (`effective_from`–`effective_to`) agar riwayat presensi masa lalu tetap akurat saat jadwal berubah.
+    - Roster override harian per tanggal (`working`, `off`, atau `shift` dengan kode/jam khusus termasuk lintas tengah malam) yang dapat menimpa jadwal mingguan maupun hari libur untuk operasional shift.
+    - Urutan prioritas resolusi jadwal: **Roster Override Tanggal** → **Kalender Hari Libur** → **Jadwal Mingguan Individu** → **Template Jadwal Unit (leluhur terdekat)** → **Fallback `att_policies`**.
+- **F6.3 Matriks Roster Mingguan, Bulk Assign, Salin Minggu Lalu & CSV:**
+    - Antarmuka kalender/matriks interaktif (`karyawan × 7 hari`) untuk menyusun dan mengubah jadwal mingguan per unit/pegawai dengan *bulk assign*, tombol **Salin Minggu Sebelumnya**, serta impor/ekspor CSV tervalidasi.
+    - Kontrol akses berbasis peran: `admin_tenant` mengelola seluruh unit, template, dan hari libur; `verifier`/atasan mengelola penugasan & roster terbatas pada unit dipimpin/sendiri, turunan aktif, dan unit delegasi aktif; `member` melihat jadwal pribadinya secara *read-only* (`/my-schedule`).
+- **F6.4 Integrasi Evaluasi Presensi, Dashboard Harian & Auto-Absent:**
+    - Integrasi penuh `ScheduleResolverService` ke `PolicyEvaluatorService`, `AttendanceCheckInService`, `DailyAttendanceDashboardService` (tidak menghitung pegawai libur terjadwal/hari libur sebagai belum hadir), dan `MarkAbsentAttendanceCommand` / `AttendanceAbsenceService` (tidak menandai hari libur/off sebagai alpa dan otomatis menyinkronkan hari libur bila diperlukan).
+- *Catatan cakupan:* Fitur pengajuan **tukar jadwal/shift antar karyawan** (*shift swap workflow*) ditunda sebagai pengembangan lanjutan di luar Fase 6 ini.
+
+### Fase 7: Analitik Prediktif & Enterprise
+
+- **F7.1 Early Warning System (_Burnout_ & Kedisiplinan):** Analisis tren mingguan untuk mendeteksi perubahan pola mikro keterlambatan atau jam pulang tidak wajar.
+- **F7.2 AI Shift & Roster Optimizer:** Rekomendasi penyusunan jadwal shift otomatis berbasis histori ketidakhadiran musiman.
+- **F7.3 AI Briefing Pimpinan:** Ringkasan otomatis kondisi kehadiran per unit kerja dalam 2–3 kalimat melalui Laravel Scheduler/Queue.
 
 ## 5. Arsitektur Data Inti (Konseptual)
 
@@ -145,6 +162,10 @@ Modul RBAC bersifat **Universal** (berjalan di Central DB untuk pengelola SaaS m
 | `org_units`                       | Struktur organisasi bertingkat dinamis                                                                                          | `id`, `parent_id`, `path`, `depth`, `name`, `code`, `leader_member_id`                                                          |
 | `org_delegations`                 | Pelimpahan wewenang sementara antar atasan                                                                                      | `id`, `from_member_id`, `to_member_id`, `unit_id`, `starts_at`, `ends_at`                                                       |
 | `att_policies`                    | Aturan metode absen, jam kerja, & custom fields                                                                                 | `id`, `rules_json`, `custom_fields_schema`                                                                                      |
+| `att_holidays`                    | Kalender hari libur nasional, cuti bersama & instansi                                                                           | `id`, `holiday_date`, `name`, `holiday_type`, `is_recurring`, `unit_id`                                                         |
+| `att_work_schedules`              | Template jadwal mingguan (Senin–Minggu) untuk tenant/unit                                                                       | `id`, `name`, `code`, `unit_id`, `policy_id`, `weekly_days_json`, `is_default`, `is_active`                                     |
+| `att_member_schedules`            | Penugasan jadwal mingguan per pegawai bermasa berlaku efektif                                                                   | `id`, `member_id`, `work_schedule_id`, `custom_weekly_days_json`, `effective_from`, `effective_to`                              |
+| `att_schedule_overrides`          | Roster harian per tanggal (`working`/`off`/`shift`) per pegawai                                                                 | `id`, `member_id`, `schedule_date`, `override_type`, `shift_code`, `start_time`, `end_time`, `crosses_midnight`                 |
 | `att_attendances`                 | Catatan presensi, koordinat, fraud score, & sync                                                                                | `id`, `member_id`, `check_in_at`, `geo_data`, `fraud_score`, `is_offline_sync`                                                  |
 | `att_leave_requests`              | Pengajuan izin/cuti/dinas luar + data OCR                                                                                       | `id`, `member_id`, `custom_data` (JSON), `ocr_payload`, `status`                                                                |
 | `wf_workflows` & `wf_approvals`   | Rantai persetujuan bertingkat & eksekusi step                                                                                   | `id`, `name`, `steps_json`                                                                                                      |
@@ -166,4 +187,5 @@ Modul RBAC bersifat **Universal** (berjalan di Central DB untuk pengelola SaaS m
 | **Fase 3 (AI Praktis)**            | Minggu 8–10                     | Laravel Queue AI OCR Surat, AI Command Bar (`Cmd+K`), AI Fraud Scoring, Kuota AI Tenant                                                                       |
 | **Fase 4 (Admin SaaS Central)**    | Minggu 11–12                    | Manajemen Tenant & Provisioning (`/tenants`), Central Audit Log (`sys_audit_trails`), Dashboard Eksekutif Central, Queue Monitor, Support Impersonation       |
 | **Fase 5 (Multi-Dashboard & UX)**  | Minggu 13–14                    | Restrukturisasi Sidebar Central & Tenant, Fondasi Chart UI, 5 Modular Central Dashboards, 5 Modular Tenant Dashboards, Granular RBAC & Caching                |
-| **Fase 6 (Enterprise)**            | Pasca-rilis (Data >= 1–2 bulan) | Early Warning Burnout, AI Roster Optimizer, AI Briefing Pimpinan                                                                                              |
+| **Fase 6 (Jadwal Mingguan & Roster)** | Minggu 15–16                 | Kalender Hari Libur (`att_holidays`), Template Jadwal Mingguan (`att_work_schedules`), Roster Individu & Override (`att_member_schedules`, `att_schedule_overrides`), Matriks Mingguan, Bulk Assign, Copy Previous Week, CSV, & Integrasi Auto-Absent |
+| **Fase 7 (Enterprise)**            | Pasca-rilis (Data >= 1–2 bulan) | Early Warning Burnout, AI Roster Optimizer, AI Briefing Pimpinan                                                                                              |

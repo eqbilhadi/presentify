@@ -143,6 +143,55 @@ class TenantMenuSeeder extends Seeder
             'permission_prefix' => 'attendance_reports',
         ], ['view', 'export'], $approvers);
 
+        $scheduleGroup = $this->seedMenuWithActions([
+            'sort_num' => 25,
+            'icon' => 'Calendar',
+            'label_name' => 'Jadwal & Hari Libur',
+        ], [], $allEmployees);
+
+        $this->seedMenuWithActions([
+            'parent_id' => $scheduleGroup->id,
+            'sort_num' => 10,
+            'icon' => 'Clock',
+            'label_name' => 'Jadwal Saya',
+            'route_name' => 'tenant.schedules.mine',
+            'url' => '/my-schedule',
+            'permission_prefix' => 'my_schedule',
+        ], ['view'], $allEmployees);
+
+        $this->seedMenuWithActions([
+            'parent_id' => $scheduleGroup->id,
+            'sort_num' => 20,
+            'icon' => 'Calendar',
+            'label_name' => 'Roster Mingguan',
+            'route_name' => 'tenant.schedules.roster.index',
+            'url' => '/schedules/roster',
+            'permission_prefix' => 'schedules',
+        ], [
+            'view',
+            ['action' => 'assign', 'label' => 'Atur Jadwal'],
+        ], $approvers);
+
+        $this->seedMenuWithActions([
+            'parent_id' => $scheduleGroup->id,
+            'sort_num' => 30,
+            'icon' => 'ListTree',
+            'label_name' => 'Template Jadwal',
+            'route_name' => 'tenant.schedules.templates.index',
+            'url' => '/schedules/templates',
+            'permission_prefix' => 'schedule_templates',
+        ], ['view', 'create', 'update', 'delete'], $admins);
+
+        $this->seedMenuWithActions([
+            'parent_id' => $scheduleGroup->id,
+            'sort_num' => 40,
+            'icon' => 'Calendar',
+            'label_name' => 'Kalender Hari Libur',
+            'route_name' => 'tenant.holidays.index',
+            'url' => '/holidays',
+            'permission_prefix' => 'holidays',
+        ], ['view', 'create', 'update', 'delete'], $admins);
+
         $this->seedMenuWithActions([
             'sort_num' => 30,
             'icon' => 'CheckSquare',
