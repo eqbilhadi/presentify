@@ -6,6 +6,7 @@ export type * from './navigation';
 export type * from './organization';
 export type * from './queue';
 export type * from './rbac';
+export type * from './schedule';
 export type * from './tenant';
 export type * from './ui';
 export type * from './workflow';

@@ -12,17 +12,21 @@ use App\Models\AttendanceFraudAssessment;
 use App\Models\AttendancePolicy;
 use App\Models\AuditTrail;
 use App\Models\Delegation;
+use App\Models\Holiday;
 use App\Models\KioskDevice;
 use App\Models\LeaveRequest;
 use App\Models\LocationAnomaly;
 use App\Models\Member;
 use App\Models\MemberDevice;
+use App\Models\MemberSchedule;
 use App\Models\Menu;
 use App\Models\OvertimeRequest;
 use App\Models\Role;
+use App\Models\ScheduleOverride;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\Workflow;
+use App\Models\WorkSchedule;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -51,6 +55,10 @@ class AuditTrailService
         KioskDevice::class => 'Perangkat Kiosk',
         Delegation::class => 'Delegasi Wewenang',
         AttendancePolicy::class => 'Kebijakan Presensi',
+        WorkSchedule::class => 'Template Jadwal Mingguan',
+        MemberSchedule::class => 'Jadwal Mingguan Pegawai',
+        ScheduleOverride::class => 'Roster Tanggal',
+        Holiday::class => 'Hari Libur',
         Attendance::class => 'Kehadiran',
         AttendanceFraudAssessment::class => 'Penilaian Risiko Fraud',
         LocationAnomaly::class => 'Anomali Lokasi',

@@ -225,7 +225,7 @@ Service inti `App\Services\Schedule\ScheduleResolverService::resolveForMemberOnD
 
 ### Milestone 27: Backend & UI Manajemen Template Jadwal & Kalender Hari Libur (PRD F6.1)
 
-- [ ] **Langkah 27.1 `[Full-Stack]`: CRUD Template Jadwal Mingguan (`/schedules/templates`)**
+- [x] **Langkah 27.1 `[Full-Stack]`: CRUD Template Jadwal Mingguan (`/schedules/templates`)**
     - Service `App\Services\Schedule\WorkScheduleService` (CRUD, toggle status, proteksi hapus default/masih dipakai, audit log via `AuditTrailService`).
     - FormRequests `StoreWorkScheduleRequest`, `UpdateWorkScheduleRequest` (validasi ketat struktur `weekly_days_json` untuk hari `"1"`..`"7"`).
     - Thin Controller `WorkScheduleController` + route di `routes/tenant/schedule.php` (`permission:schedule_templates.*`).
@@ -233,7 +233,7 @@ Service inti `App\Services\Schedule\ScheduleResolverService::resolveForMemberOnD
     - Feature test CRUD, validasi `weekly_days_json`, RBAC (`403` untuk `verifier`/`member`).
     - **Verifikasi:** Full-Stack (Pest parallel, PHPStan level 7, Pint, `types:check`, targeted `vp check`, `npm run build`).
 
-- [ ] **Langkah 27.2 `[Full-Stack]`: CRUD Kalender Hari Libur (`/holidays`)**
+- [x] **Langkah 27.2 `[Full-Stack]`: CRUD Kalender Hari Libur (`/holidays`)**
     - Service `App\Services\Schedule\HolidayService` (CRUD, filter tahun/tipe/unit, deteksi duplikat `(holiday_date, unit_id)`, audit log).
     - FormRequests `StoreHolidayRequest`, `UpdateHolidayRequest` + Controller `HolidayController` + route di `routes/tenant/schedule.php` (`permission:holidays.*`).
     - Frontend `resources/js/pages/tenant/schedules/holidays/index.tsx`: filter tahun & jenis (`Nasional`/`Cuti Bersama`/`Instansi`), daftar kronologis desktop table + mobile card list, dialog tambah/edit dengan toggle *Berulang setiap tahun* (`is_recurring`) dan pilihan cakupan unit (opsional), tombol hapus dengan konfirmasi.

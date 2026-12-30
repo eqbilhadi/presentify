@@ -8,6 +8,31 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ### 2026-12-29
 
+#### Ditambah - Langkah 27.2: CRUD Kalender Hari Libur (`/holidays`, Selesai Milestone 27)
+
+**Verifikasi (`[Full-Stack]`):** `php artisan test --parallel --processes=4` -> **307 passed (4436 assertions)** (`121.60 detik`); `./vendor/bin/phpstan analyse --level=7` (4 berkas PHP Langkah 27.2) -> **0 error**; `./vendor/bin/pint --test` (6 berkas PHP Langkah 27.2) -> **passed**; `npm run types:check` -> **0 error**; `npx vp check` (2 berkas TS/TSX Langkah 27.2) -> **0 warning/error**; `npm run build` -> **2783 modules transformed** (`built in 3m 31s`, Wayfinder + form variants).
+
+- **Backend Service, Validasi & Route (`app/Services/Schedule/HolidayService.php`, `StoreHolidayRequest.php`, `UpdateHolidayRequest.php`, `HolidayController.php`, `routes/tenant/schedule.php`):**
+    - Mengimplementasikan CRUD penuh kalender hari libur dengan filter tahun (menampilkan tanggal eksak tahun terpilih serta hari libur berulang tahunan `is_recurring` dengan proyeksi `effective_date` dan validasi tahun kabisat), filter jenis (`national`/`joint_leave`/`company`), filter cakupan (`global`/per unit), dan pencarian teks.
+    - Menegakkan deteksi duplikat eksplisit pada kombinasi `(holiday_date, unit_id)` termasuk cakupan `unit_id IS NULL` (global instansi) sekaligus tetap mengizinkan tanggal yang sama untuk unit kerja spesifik, lengkap dengan audit trail `AuditTrailService`.
+    - Menambahkan route datar `/holidays` pada `routes/tenant/schedule.php` berizin eksplisit `permission:holidays.view|create|update|delete`.
+- **Frontend UI & Tipe (`resources/js/types/schedule.ts`, `resources/js/pages/tenant/schedules/holidays/index.tsx`):**
+    - Halaman daftar kronologis hari libur dengan 4 ringkasan metrik nyata per tahun, filter tahun/jenis/unit/pencarian, tabel desktop + daftar kartu mobile, dialog tambah/ubah dengan checkbox *Berulang setiap tahun* (`is_recurring`) dan pilihan cakupan unit, dialog konfirmasi hapus, empty/loading/error states lengkap, serta seluruh tautan/aksi via Wayfinder.
+- **Feature Tests (`tests/Feature/Schedule/HolidayCrudTest.php`):** 2 test (71 assertions) memverifikasi CRUD admin, filter tahun & proyeksi `is_recurring`, deteksi duplikat global vs izin tanggal sama di unit spesifik, update/delete, serta penolakan `403` bagi `verifier` dan `member`.
+
+#### Ditambah - Langkah 27.1: CRUD Template Jadwal Mingguan (`/schedules/templates`, PRD F6.1)
+
+**Verifikasi (`[Full-Stack]`):** `php artisan test --parallel --processes=4` -> **305 passed (4361 assertions)** (`225.06 detik`); `./vendor/bin/phpstan analyse --level=7` (5 berkas PHP Langkah 27.1) -> **0 error**; `./vendor/bin/pint --test` (7 berkas PHP Langkah 27.1) -> **passed**; `npm run types:check` -> **0 error**; `npx vp check` (3 berkas TS/TSX Langkah 27.1) -> **0 warning/error**; `npm run build` -> **2781 modules transformed** (`built in 3m 26s`, Wayfinder + form variants).
+
+- **Backend Service, Validasi & Route (`app/Services/Schedule/WorkScheduleService.php`, `StoreWorkScheduleRequest.php`, `UpdateWorkScheduleRequest.php`, `WorkScheduleController.php`, `routes/tenant/schedule.php`):**
+    - Mengimplementasikan CRUD penuh, filter pencarian/status/unit, toggle aktif/nonaktif, normalisasi 7 hari (`1`..`7`), proteksi nonaktifkan/hapus template `is_default`, proteksi hapus template yang masih dipakai `att_member_schedules`, serta pencatatan audit trail via `AuditTrailService` (menambahkan label entitas jadwal/libur di `AuditTrailService::ENTITY_LABELS`).
+    - Validasi ketat `weekly_days_json` untuk setiap hari Senin sampai Minggu (`fixed`, `shift`, `flexi`, `off`), kewajiban minimal 1 hari kerja, larangan `is_default` pada template unit, serta konsistensi jam dan `shift_code`.
+    - Route datar `routes/tenant/schedule.php` dilindungi middleware Spatie eksplisit (`permission:schedule_templates.view|create|update|delete`).
+- **Frontend UI & Tipe (`resources/js/types/schedule.ts`, `resources/js/pages/tenant/schedules/templates/index.tsx`):**
+    - Halaman daftar template dengan 4 ringkasan metrik nyata, filter pencarian/status/unit, pratinjau strip 7 hari (`Sen`..`Min`) `tabular-nums`, aksi edit/toggle/hapus berbasis `usePermission()`, dan dialog konfirmasi hapus.
+    - Dialog tambah/ubah dengan editor visual 7 hari (Senin sampai Minggu), tombol cepat *Salin Senin ke Sel-Jum*, preset *5 Hari (Jumat Pendek)* dan *6 Hari Kerja*, pilihan mode `Jam Tetap`/`Shift`/`Flexi-Time`/`Libur`, pilihan kode shift otomatis dari kebijakan pendamping, `crosses_midnight`, toleransi telat harian, serta state kosong/loading/validasi inline penuh memakai Wayfinder.
+- **Feature Tests (`tests/Feature/Schedule/WorkScheduleCrudTest.php`):** 2 test (52 assertions) memverifikasi CRUD admin, proteksi toggle/hapus default dan template terpakai, validasi ketat `weekly_days_json`, dan penolakan `403` bagi `verifier` serta `member`.
+
 #### Ditambah - Langkah 26.4: Integrasi `ScheduleResolverService` ke `AttendanceAbsenceService`, `MarkAbsentAttendanceCommand` & `DailyAttendanceDashboardService` (Selesai Milestone 26)
 
 **Verifikasi:** `php artisan test --parallel --processes=4` -> **303 passed (4304 assertions)** (`125.56 detik`); `./vendor/bin/phpstan analyse --level=7` (`AttendanceAbsenceService.php`, `MarkAbsentAttendanceCommand.php`, `DailyAttendanceDashboardService.php`) -> **0 error**; `./vendor/bin/pint --test` (4 berkas PHP Langkah 26.4) -> **passed**; `npm run types:check` -> **0 error**; `npx vp check resources/js/pages/dashboard.tsx` -> **0 warning/error**; `npm run build` -> **2779 modules transformed** (`built in 3m 32s`).
