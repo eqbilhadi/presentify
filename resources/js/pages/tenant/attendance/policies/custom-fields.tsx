@@ -429,8 +429,8 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
             <Head title={`Form Izin Dinamis: ${editor.policy.name}`} />
 
             <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6 sm:px-6">
-                <header className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-end sm:justify-between">
-                    <div className="space-y-1.5">
+                <header className="flex flex-col gap-4 border-b pb-5 lg:flex-row lg:items-end lg:justify-between">
+                    <div className="min-w-0 flex-1 space-y-1.5">
                         <div className="flex items-center gap-2">
                             <Button
                                 variant="ghost"
@@ -471,7 +471,7 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                     </div>
 
                     {canUpdate && (
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex shrink-0 flex-wrap items-center gap-2 lg:flex-nowrap lg:justify-end">
                             <Button
                                 type="button"
                                 variant="outline"
@@ -481,7 +481,7 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                     form.data.fields.length === 0
                                 }
                                 onClick={() => setResetDialogOpen(true)}
-                                className="min-h-11 sm:min-h-9"
+                                className="min-h-11 whitespace-nowrap sm:min-h-9"
                             >
                                 <RotateCcw
                                     className="size-4"
@@ -495,7 +495,7 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                 size="sm"
                                 disabled={form.processing}
                                 onClick={addField}
-                                className="min-h-11 sm:min-h-9"
+                                className="min-h-11 whitespace-nowrap sm:min-h-9"
                             >
                                 <Plus className="size-4" aria-hidden="true" />
                                 Tambah Field
@@ -505,7 +505,7 @@ export default function CustomFieldSchemaEdit({ editor }: Props) {
                                 size="sm"
                                 disabled={form.processing}
                                 onClick={submitSchema}
-                                className="min-h-11 sm:min-h-9"
+                                className="min-h-11 whitespace-nowrap sm:min-h-9"
                             >
                                 {form.processing ? (
                                     <Spinner

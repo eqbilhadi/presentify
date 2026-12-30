@@ -110,7 +110,7 @@ export default function MenuIndex({ menus, filters }: Props) {
 
             <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 sm:px-6">
                 <header className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-end sm:justify-between">
-                    <div className="space-y-1">
+                    <div className="min-w-0 flex-1 space-y-1">
                         <h1 className="text-2xl font-semibold tracking-tight">
                             Manajemen Menu
                         </h1>
@@ -120,12 +120,12 @@ export default function MenuIndex({ menus, filters }: Props) {
                         </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex shrink-0 flex-wrap items-center gap-2 sm:flex-nowrap sm:justify-end">
                         {can('menus.update') && (
                             <Button
                                 variant="outline"
                                 size="sm"
-                                className="min-h-10 sm:min-h-9"
+                                className="min-h-10 whitespace-nowrap sm:min-h-9"
                                 asChild
                             >
                                 <Link href={sortMenusRoute.url()}>
@@ -140,7 +140,7 @@ export default function MenuIndex({ menus, filters }: Props) {
                         {can('menus.create') && (
                             <Button
                                 size="sm"
-                                className="min-h-10 sm:min-h-9"
+                                className="min-h-10 whitespace-nowrap sm:min-h-9"
                                 asChild
                             >
                                 <Link href={createMenuRoute.url()}>

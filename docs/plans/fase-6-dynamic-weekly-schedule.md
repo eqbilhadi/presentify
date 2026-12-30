@@ -242,7 +242,7 @@ Service inti `App\Services\Schedule\ScheduleResolverService::resolveForMemberOnD
 
 ### Milestone 28: Matriks Roster Mingguan, Bulk Assign, Salin Minggu Lalu, CSV & Jadwal Saya (PRD F6.2 & F6.3)
 
-- [ ] **Langkah 28.1 `[Backend Only]`: Backend Roster Service, Bulk Assign, Copy Previous Week & CSV**
+- [x] **Langkah 28.1 `[Backend Only]`: Backend Roster Service, Bulk Assign, Copy Previous Week & CSV**
     - Service `App\Services\Schedule\RosterManagementService`:
         - `getWeeklyMatrixData(User $actor, string $weekStart, ?int $unitId, ?string $search)`: mengembalikan daftar pegawai dalam cakupan `ScheduleScopeService` x 7 hari (Senin–Minggu) lengkap dengan jadwal efektif hasil `resolveForMembersInRange()`, indikator sumber (`override`/`holiday`/`member_schedule`/`unit_schedule`/`policy_fallback`), serta daftar template jadwal & shift tersedia.
         - `assignMemberWeeklySchedule()` (tutup otomatis jadwal terbuka sebelumnya di `DB::transaction`).
@@ -254,7 +254,7 @@ Service inti `App\Services\Schedule\ScheduleResolverService::resolveForMemberOnD
     - Feature test lengkap: matriks mingguan, scoping `verifier` (`403` ke unit luar), bulk assign, copy previous week, dan export/import CSV valid + baris error.
     - **Verifikasi:** Backend (Pest parallel, PHPStan level 7, Pint). *(Frontend dibangun di langkah 28.2).*
 
-- [ ] **Langkah 28.2 `[Full-Stack]`: UI Matriks Roster Mingguan (`/schedules/roster`)**
+- [x] **Langkah 28.2 `[Full-Stack]`: UI Matriks Roster Mingguan (`/schedules/roster`)**
     - Halaman `resources/js/pages/tenant/schedules/roster/index.tsx`:
         - Navigasi minggu (`< Minggu Sebelumnya`, pemilih tanggal/minggu, `Minggu Ini`, `Minggu Berikutnya >`), filter `unit_id` dan pencarian pegawai.
         - Toolbar aksi: **Bulk Assign**, **Salin Minggu Lalu** (dialog konfirmasi + opsi timpa), **Impor CSV** (dialog upload + pratinjau error per baris + tombol unduh template CSV), dan **Ekspor CSV**.
@@ -264,7 +264,7 @@ Service inti `App\Services\Schedule\ScheduleResolverService::resolveForMemberOnD
     - Regenerasi Wayfinder + build produksi.
     - **Verifikasi:** Full-Stack (Pest parallel, PHPStan level 7, Pint, `types:check`, targeted `vp check`, `npm run build`).
 
-- [ ] **Langkah 28.3 `[Full-Stack]`: Halaman Jadwal Saya (`/my-schedule`) & Widget Info Check-In**
+- [x] **Langkah 28.3 `[Full-Stack]`: Halaman Jadwal Saya (`/my-schedule`) & Widget Info Check-In**
     - Thin Controller `MyScheduleController` + route `GET /my-schedule` (`tenant.schedules.mine`, `permission:my_schedule.view`) menampilkan jadwal mingguan pribadi 1 minggu (dapat geser minggu lalu/depan) secara *read-only* lengkap dengan badge libur/override/shift dan ringkasan jam kerja mingguan.
     - Halaman `resources/js/pages/tenant/schedules/mine.tsx` (responsif mobile-first, `tabular-nums`, empty state bila akun belum terhubung ke `org_members`, tautan ke *Catat Kehadiran*).
     - Tampilkan ringkasan jadwal hari ini (`today_schedule`) secara ringkas pada halaman `resources/js/pages/tenant/attendance/check-in.tsx` (termasuk status hari libur / libur mingguan / kode shift / jam masuk-pulang hari ini).

@@ -1,6 +1,7 @@
 import { Head, router, useForm } from '@inertiajs/react';
 import {
     BarChart2,
+    ChevronDown,
     ChevronLeft,
     ChevronRight,
     Columns3,
@@ -30,6 +31,12 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -482,14 +489,14 @@ export default function AttendanceReportsIndex({
             <Head title="Laporan Kehadiran Kustom" />
 
             <div className="space-y-6 p-4 md:p-6">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="space-y-1">
+                <header className="flex flex-col gap-4 border-b border-border pb-5 lg:flex-row lg:items-end lg:justify-between">
+                    <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-center gap-2">
                             <BarChart2
-                                className="size-5 text-primary"
+                                className="size-5 shrink-0 text-primary"
                                 aria-hidden="true"
                             />
-                            <h1 className="text-xl font-semibold tracking-tight">
+                            <h1 className="text-2xl font-semibold tracking-tight">
                                 Laporan Kehadiran Kustom
                             </h1>
                         </div>
@@ -499,13 +506,14 @@ export default function AttendanceReportsIndex({
                         </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex shrink-0 flex-wrap items-center gap-2 lg:flex-nowrap lg:justify-end">
                         {canOverride && (
                             <Button
                                 type="button"
                                 variant="outline"
                                 size="sm"
                                 onClick={openManualOverrideDialog}
+                                className="min-h-11 whitespace-nowrap sm:min-h-9"
                             >
                                 <Plus className="size-4" aria-hidden="true" />
                                 Koreksi Manual
@@ -516,40 +524,55 @@ export default function AttendanceReportsIndex({
                             variant="outline"
                             size="sm"
                             onClick={() => setShowColumnsPanel((prev) => !prev)}
+                            className="min-h-11 whitespace-nowrap sm:min-h-9"
                         >
                             <Columns3 className="size-4" aria-hidden="true" />
                             Kolom ({selectedColumns.length})
                         </Button>
 
                         {canExport && (
-                            <>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    asChild
-                                >
-                                    <a href={csvExportUrl} download>
-                                        <FileSpreadsheet
-                                            className="size-4"
-                                            aria-hidden="true"
-                                        />
-                                        Ekspor CSV
-                                    </a>
-                                </Button>
-                                <Button type="button" size="sm" asChild>
-                                    <a href={pdfExportUrl} download>
+                            <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        className="min-h-11 whitespace-nowrap sm:min-h-9"
+                                    >
                                         <Download
-                                            className="size-4"
+                                            className="mr-1.5 size-4"
                                             aria-hidden="true"
                                         />
-                                        Ekspor PDF
-                                    </a>
-                                </Button>
-                            </>
+                                        Ekspor
+                                        <ChevronDown
+                                            className="ml-1.5 size-3.5 opacity-80"
+                                            aria-hidden="true"
+                                        />
+                                    </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end">
+                                    <DropdownMenuItem asChild>
+                                        <a href={pdfExportUrl} download>
+                                            <Download
+                                                className="mr-2 size-4"
+                                                aria-hidden="true"
+                                            />
+                                            Ekspor PDF
+                                        </a>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem asChild>
+                                        <a href={csvExportUrl} download>
+                                            <FileSpreadsheet
+                                                className="mr-2 size-4"
+                                                aria-hidden="true"
+                                            />
+                                            Ekspor CSV
+                                        </a>
+                                    </DropdownMenuItem>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
                         )}
                     </div>
-                </div>
+                </header>
 
                 {showColumnsPanel && (
                     <div className="rounded-lg border bg-card p-4">

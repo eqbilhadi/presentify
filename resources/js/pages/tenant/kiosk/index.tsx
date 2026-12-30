@@ -247,14 +247,14 @@ export default function KioskIndexPage({
             <Head title="Mode Kiosk" />
 
             <div className="space-y-5 p-4 md:p-6">
-                <header className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="min-w-0 space-y-1">
+                <header className="flex flex-col gap-4 border-b border-border pb-5 lg:flex-row lg:items-end lg:justify-between">
+                    <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-center gap-2">
                             <QrCode
                                 className="size-5 shrink-0 text-primary"
                                 aria-hidden="true"
                             />
-                            <h1 className="truncate text-lg font-semibold tracking-tight text-foreground md:text-xl">
+                            <h1 className="truncate text-2xl font-semibold tracking-tight text-foreground">
                                 Mode Kiosk
                             </h1>
                         </div>
@@ -264,8 +264,13 @@ export default function KioskIndexPage({
                         </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Button variant="outline" asChild className="min-h-11">
+                    <div className="flex shrink-0 flex-wrap items-center gap-2 lg:flex-nowrap lg:justify-end">
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            asChild
+                            className="min-h-11 whitespace-nowrap sm:min-h-9"
+                        >
                             <a
                                 href={pairUrl}
                                 target="_blank"
@@ -280,11 +285,12 @@ export default function KioskIndexPage({
                         </Button>
                         <Button
                             type="button"
+                            size="sm"
                             onClick={() => {
                                 createForm.clearErrors();
                                 setCreateDialogOpen(true);
                             }}
-                            className="min-h-11"
+                            className="min-h-11 whitespace-nowrap sm:min-h-9"
                         >
                             <Plus
                                 className="mr-1.5 size-4"

@@ -315,8 +315,8 @@ export default function CentralQueueMonitorIndex({
             <Head title="Monitor Antrean Central" />
 
             <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 sm:px-6">
-                <header className="flex flex-col gap-3 border-b pb-5 sm:flex-row sm:items-end sm:justify-between">
-                    <div className="space-y-1">
+                <header className="flex flex-col gap-4 border-b pb-5 lg:flex-row lg:items-end lg:justify-between">
+                    <div className="min-w-0 flex-1 space-y-1">
                         <h1 className="text-2xl font-semibold tracking-tight">
                             Monitor Antrean & Job Gagal
                         </h1>
@@ -331,14 +331,14 @@ export default function CentralQueueMonitorIndex({
                         </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex shrink-0 flex-wrap items-center gap-2 lg:flex-nowrap lg:justify-end">
                         <Button
                             type="button"
                             variant="outline"
                             size="sm"
                             onClick={handleRefresh}
                             disabled={isRefreshing || isFiltering}
-                            className="min-h-10 sm:min-h-9"
+                            className="min-h-10 whitespace-nowrap sm:min-h-9"
                         >
                             {isRefreshing ? (
                                 <Spinner className="mr-1.5 size-3.5" />
@@ -364,7 +364,7 @@ export default function CentralQueueMonitorIndex({
                                         })
                                     }
                                     disabled={isConfirmingAction}
-                                    className="min-h-10 sm:min-h-9"
+                                    className="min-h-10 whitespace-nowrap sm:min-h-9"
                                 >
                                     <RotateCw
                                         className="mr-1.5 size-3.5"
@@ -384,7 +384,7 @@ export default function CentralQueueMonitorIndex({
                                         })
                                     }
                                     disabled={isConfirmingAction}
-                                    className="min-h-10 border-rose-200 text-rose-700 hover:bg-rose-50 hover:text-rose-800 sm:min-h-9 dark:border-rose-900 dark:text-rose-400 dark:hover:bg-rose-950/50"
+                                    className="min-h-10 border-rose-200 whitespace-nowrap text-rose-700 hover:bg-rose-50 hover:text-rose-800 sm:min-h-9 dark:border-rose-900 dark:text-rose-400 dark:hover:bg-rose-950/50"
                                 >
                                     <Trash2
                                         className="mr-1.5 size-3.5"

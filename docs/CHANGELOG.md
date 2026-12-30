@@ -6,6 +6,81 @@ Semua perubahan penting pada proyek Presentify dicatat di sini.
 
 ## [Unreleased] - Fase 6: Jadwal Presensi Mingguan Dinamis, Roster Shift & Kalender Hari Libur
 
+### 2026-12-30
+
+#### Diubah - Perapian Layout Header Multi-Tombol & Filter Lintas Halaman
+
+**Verifikasi (`[Frontend Only]`):** `npm run types:check` -> **0 error**; `npx vp check` (11 berkas TSX) -> **0 warning/error**; `npm run build` -> **2792 modules transformed** (`built in 3m 49s`).
+
+- **`DashboardHeader` (`resources/js/components/dashboard/dashboard-header.tsx`):** Memisahkan header seluruh 10 halaman dashboard (Central & Tenant) menjadi dua baris rapi: baris judul + deskripsi + utilitas (`Refresh Data`, `Tanya AI`) di kanan atas (`shrink-0 flex-nowrap`), serta baris kontrol periode & tautan aksi tersendiri di bawahnya agar tombol tidak lagi pecah menjadi 2 baris menggantung.
+- **Matriks Roster Mingguan (`resources/js/pages/tenant/schedules/roster/index.tsx`):** Mengelompokkan aksi CSV (*Impor Roster CSV*, *Ekspor CSV Minggu Ini*, *Unduh Template CSV*) ke dalam `DropdownMenu` **Impor / Ekspor** sehingga header tetap sejajar 1 baris (`Bulk Assign`, `Salin Minggu Lalu`, `Impor / Ekspor`), menambahkan `border-b pb-5` + `min-w-0 flex-1`, serta memperbaiki `SelectTrigger` filter unit (`w-full min-w-0` + `shrink-0` pada tombol *Terapkan*) agar tidak lagi menumpuk dengan tombol.
+- **Laporan Kehadiran (`resources/js/pages/tenant/attendance/reports/index.tsx`):** Mengelompokkan *Ekspor PDF* dan *Ekspor CSV* ke dalam `DropdownMenu` **Ekspor** dengan `<header>` ber-`border-b` dan tombol 1 baris rata kanan.
+- **Konsistensi Header Multi-Tombol Lainnya (`templates/index.tsx`, `holidays/index.tsx`, `mine.tsx`, `units/index.tsx`, `queue-monitor/index.tsx`, `custom-fields.tsx`, `kiosk/index.tsx`, `menu/index.tsx`):** Menyeragamkan `min-w-0 flex-1` pada blok judul, `shrink-0 lg:flex-nowrap lg:justify-end` pada grup tombol aksi, `whitespace-nowrap`, serta tipografi `text-2xl` dan `border-b pb-5`.
+
+#### Ditambah - Seeder Template Jadwal Mingguan, Roster & Kalender Hari Libur (`TenantHolidaySeeder` & `TenantScheduleSeeder`)
+
+**Verifikasi (`[Backend Only]`):** `php artisan test --parallel --processes=4` -> **311 passed (4618 assertions)** (`116.08 detik`); `./vendor/bin/phpstan analyse --level=7` (3 berkas Seeder) -> **0 error**; `./vendor/bin/pint --test` (4 berkas PHP) -> **passed**.
+
+- **Seeder Kalender Hari Libur (`database/seeders/TenantHolidaySeeder.php`):**
+    - Idempoten penuh (pengecekan `whereDate` + `unit_id` agar aman dijalankan berulang), mendukung pemanggilan di dalam konteks tenant maupun standalone (`php artisan db:seed --class=TenantHolidaySeeder`).
+    - Menyediakan kalender hari libur nasional Indonesia (5 tanggal tetap `is_recurring = true` + hari besar keagamaan & cuti bersama tahun berjalan) serta libur khusus instansi/unit sesuai profil tenant (`disdukcapil` / `sman1contoh`).
+- **Seeder Jadwal Mingguan & Contoh Roster (`database/seeders/TenantScheduleSeeder.php`):**
+    - Idempoten penuh (`updateOrCreate` berdasarkan `code`), menautkan otomatis ke `org_units` dan `att_policies` yang sesuai (`WS-ASN-5D` Jumat pendek default global, `WS-PIAK-SHIFT` 6 hari, `WS-DAFDUK-FLEXI` untuk instansi; `WS-GURU-6D` & `WS-TU-SHIFT` untuk sekolah).
+    - Menambahkan contoh penugasan `att_member_schedules` awal (hingga 3 pegawai aktif pertama) dan 1 contoh `att_schedule_overrides` piket Sabtu minggu berjalan agar halaman `/schedules/roster` & `/my-schedule` langsung siap diuji.
+- **Integrasi & Pengujian (`database/seeders/CentralDatabaseSeeder.php`, `tests/Feature/Schedule/ScheduleSeederTest.php`):**
+    - Dihubungkan ke `CentralDatabaseSeeder::seedSampleOrganizationAndPolicies()` dan diuji idempotensinya pada `ScheduleSeederTest` (1 test, 14 assertions).
+
+#### Ditambah - Langkah 28.3: Halaman Jadwal Saya (`/my-schedule`) & Widget Info Check-In (Selesai Milestone 28 & Fase 6)
+
+**Verifikasi (`[Full-Stack]`):** `php artisan test --parallel --processes=4` -> **310 passed (4604 assertions)** (`119.18 detik`); `./vendor/bin/phpstan analyse --level=7` (`RosterManagementService.php`, `MyScheduleController.php`) -> **0 error**; `./vendor/bin/pint --test` (4 berkas PHP Langkah 28.3) -> **passed**; `npm run types:check` -> **0 error**; `npx vp check` (3 berkas TS/TSX Langkah 28.3) -> **0 warning/error**; `npm run build` -> **2792 modules transformed** (`built in 3m 49s`, Wayfinder + form variants).
+
+- **Backend Jadwal Pribadi (`RosterManagementService::getPersonalWeeklySchedule()`, `MyScheduleController.php`, `routes/tenant/schedule.php`):**
+    - Menambahkan endpoint `GET /my-schedule` (`tenant.schedules.mine`, dilindungi `permission:my_schedule.view`) yang me-resolve jadwal 7 hari pribadi (Senin sampai Minggu) secara bebas N+1 lengkap dengan navigasi minggu, informasi jadwal mingguan aktif, dan ringkasan jam kerja mingguan (`working_days_count`, `off_days_count`, `holiday_days_count`, `override_days_count`, `total_required_minutes`).
+    - Mengembalikan state kosong yang aman (`member: null`) apabila akun login belum terhubung ke baris `org_members`.
+- **Frontend Jadwal Saya & Widget Check-In (`resources/js/types/schedule.ts`, `resources/js/pages/tenant/schedules/mine.tsx`, `resources/js/pages/tenant/attendance/check-in.tsx`):**
+    - Membangun halaman *read-only* mobile-first `/my-schedule` dengan navigasi minggu (`Minggu Lalu`, pemilih tanggal, `Minggu Ini`, `Minggu Depan`), 4 kartu ringkasan jam kerja mingguan `tabular-nums`, daftar kartu 7 hari lengkap dengan penanda `Hari Ini`, badge sumber jadwal (`Roster Khusus`, `Hari Libur`, `Jadwal Individu`, `Jadwal Unit`, `Default Instansi`, `Kebijakan Presensi`), empty state profil belum terhubung, serta CTA *Catat Kehadiran* via Wayfinder.
+    - Menambahkan strip ringkasan **Jadwal Hari Ini (`todaySchedule`)** pada halaman `check-in.tsx` yang menampilkan status hari libur / libur mingguan / kode shift / jam masuk-pulang & istirahat hari ini beserta tautan *Lihat Jadwal Mingguan* ke `/my-schedule`.
+- **Feature Tests (`tests/Feature/Schedule/MyScheduleTest.php`):** 1 test komprehensif (66 assertions) memverifikasi resolusi 7 hari pribadi (hari libur, Jumat pendek, roster override shift malam lintas tengah malam, total menit kerja mingguan), empty state akun tanpa `org_members`, penolakan `403` untuk peran `kiosk`, serta keberadaan prop `todaySchedule` di `/attendance/check-in`.
+
+#### Ditambah - Penyempurnaan Langkah 28.2: Pembatalan Jadwal Mingguan Pegawai & Reset Massal Roster Tanggal
+
+**Verifikasi (`[Full-Stack]`):** `php artisan test --parallel --processes=4` -> **309 passed (4537 assertions)** (`113.00 detik`); `./vendor/bin/phpstan analyse --level=7` (3 berkas PHP) -> **0 error**; `./vendor/bin/pint --test` (5 berkas PHP) -> **passed**; `npm run types:check` -> **0 error**; `npx vp check` (2 berkas TSX dialog) -> **0 warning/error**; `npm run build` -> **2790 modules transformed** (`built in 3m 49s`, Wayfinder + form variants).
+
+- **Pembatalan Penetapan Jadwal Mingguan Pegawai (`RosterManagementService::deleteMemberWeeklySchedule()`, `RosterController::destroyMemberSchedule()`, `DELETE /schedules/roster/member-schedule/{memberSchedule}`):**
+    - Menghapus penugasan `att_member_schedules` secara transaksional dengan validasi scoping ketat (`403` bagi `verifier` ke unit luar), audit trail `member_schedule_deleted`, serta pemulihan otomatis `effective_to = null` pada jadwal sebelumnya yang sempat ditutup pada `effective_from - 1 hari`.
+    - Menambahkan ringkasan penetapan aktif saat ini dan tombol **Batalkan Jadwal Mingguan** pada dialog `member-weekly-schedule-dialog.tsx` (via Wayfinder).
+- **Reset / Pembatalan Massal Roster Tanggal (`mode = 'clear_override'` pada `BulkAssignScheduleRequest`, `RosterManagementService::bulkAssign()`, `roster-toolbar-dialogs.tsx`):**
+    - Menambahkan opsi **Batalkan / Reset Roster Rentang Tanggal** di dialog *Bulk Assign* untuk menghapus `att_schedule_overrides` banyak pegawai sekaligus pada rentang tanggal terpilih (maks. 31 hari) secara atomik dengan pra-validasi scoping unit dan audit trail `schedule_bulk_cleared`.
+- **Feature Tests (`tests/Feature/Schedule/RosterManagementTest.php`):** Menambahkan pengujian pembatalan jadwal mingguan pegawai (termasuk pemulihan `effective_to` jadwal sebelumnya & blokir `403` untuk unit luar) serta `clear_override` atomik (`403` tanpa hapus bila ada pegawai di luar cakupan, dan hapus bersih hanya dalam rentang target).
+
+#### Ditambah - Langkah 28.2: UI Matriks Roster Mingguan (`/schedules/roster`, PRD F6.2)
+
+**Verifikasi (`[Full-Stack]`):** `php artisan test --parallel --processes=4` -> **309 passed (4522 assertions)** (`157.89 detik`, verifikasi eksistensi komponen Inertia `tenant/schedules/roster/index` aktif); `./vendor/bin/pint --test` (`RosterManagementTest.php`) -> **passed**; `npm run types:check` -> **0 error**; `npx vp check` (5 berkas TS/TSX Langkah 28.2) -> **0 warning/error**; `npm run build` -> **2790 modules transformed** (`built in 4m 41s`, Wayfinder + form variants).
+
+- **Tipe & Komponen Dialog Roster (`resources/js/types/schedule.ts`, `resources/js/components/schedule/`):**
+    - Menambahkan tipe TypeScript ketat untuk matriks mingguan, sumber jadwal, opsi template/shift, dan hasil impor CSV (`RosterImportResult`).
+    - `roster-override-dialog.tsx`: dialog *Atur Roster Tanggal* (`working`, `shift`, `off`, jam masuk/pulang, istirahat, `crosses_midnight`, alasan, peringatan penimpaan hari libur, serta tombol *Reset ke Jadwal Bawaan*).
+    - `member-weekly-schedule-dialog.tsx`: dialog *Atur Jadwal Mingguan* per pegawai (pilih template jadwal atau editor kustom 7 hari + `effective_from`/`effective_to`).
+    - `roster-toolbar-dialogs.tsx`: dialog *Bulk Assign* (`weekly_template` / `date_override` dengan pemilih banyak pegawai), *Salin Minggu Lalu* (konfirmasi + opsi `overwrite_existing`), serta *Impor CSV* (unduh template CSV + pratinjau tabel error per baris dari flash `rosterImportResult`).
+- **Halaman Matriks Roster Mingguan (`resources/js/pages/tenant/schedules/roster/index.tsx`):**
+    - Navigasi minggu (`Minggu Sebelumnya`, pemilih tanggal, `Minggu Ini`, `Minggu Berikutnya`), filter `unit_id` sesuai cakupan & pencarian pegawai, toolbar aksi (*Bulk Assign*, *Salin Minggu Lalu*, *Impor CSV*, *Ekspor CSV*), 4 metrik ringkasan mingguan nyata, dan legenda sumber jadwal (`Override`, `Libur`, `Individu`, `Unit`, `Default`).
+    - Tampilan desktop tabel dengan kolom nama pegawai *sticky*, penanda warna halus sumber jadwal, dan tombol sel interaktif; tampilan mobile berupa kartu pegawai dengan 7 tombol hari `min-h-11`, seluruhnya terhubung ke route Wayfinder.
+
+#### Ditambah - Langkah 28.1: Backend `RosterManagementService`, Bulk Assign, Copy Previous Week & CSV (PRD F6.2)
+
+**Verifikasi (`[Backend Only]`):** `php artisan test --parallel --processes=4` -> **309 passed (4522 assertions)** (`164.55 detik`); `./vendor/bin/phpstan analyse --level=7` (7 berkas PHP Langkah 28.1) -> **0 error**; `./vendor/bin/pint --test` (9 berkas PHP Langkah 28.1) -> **passed**.
+
+- **Service Roster & Penjadwalan Massal (`app/Services/Schedule/RosterManagementService.php`):**
+    - `getWeeklyMatrixData()`: menyusun matriks pegawai aktif dalam cakupan `ScheduleScopeService` x 7 hari (Senin sampai Minggu) secara bebas N+1 via `ScheduleResolverService::resolveForMembersInRange()`, lengkap dengan metadata sumber jadwal (`override`/`holiday`/`member_schedule`/`unit_schedule`/`default_schedule`/`policy_fallback`), ringkasan mingguan, penugasan mingguan aktif pegawai, serta daftar template & shift tersedia.
+    - `assignMemberWeeklySchedule()`: menetapkan template mingguan atau jadwal kustom 7 hari dan menutup otomatis jadwal terbuka sebelumnya (`effective_to = effective_from - 1 hari`) secara transaksional tanpa merusak evaluasi historis.
+    - `upsertDateOverride()` & `deleteDateOverride()`: memperbarui/mereset roster harian per tanggal dengan pemeriksaan scoping unit ketat (`AuthorizationException` / `403`) dan pencarian tanggal aman lintas SQLite/MySQL via `whereDate()`.
+    - `bulkAssign()`: menetapkan template mingguan atau roster rentang tanggal ke banyak pegawai sekaligus dalam satu transaksi atomik (pra-validasi scoping seluruh pegawai terlebih dahulu sehingga nol baris tersimpan jika ada satu pegawai di luar cakupan `verifier`).
+    - `copyPreviousWeek()`: menyalin `att_schedule_overrides` dari minggu sebelumnya (`weekStart - 7 hari`) ke minggu target dengan opsi `overwrite_existing` dan penjagaan scoping unit.
+    - `exportWeeklyCsv()` & `importWeeklyCsv()`: ekspor CSV UTF-8 (termasuk `?template=1` untuk contoh template impor) dan impor CSV dua fase atomik dengan validasi baris ketat, deteksi pegawai di luar cakupan `verifier`, serta rollback penuh (nol baris tersimpan) apabila ada satu pun baris bermasalah.
+- **FormRequests, Thin Controller & Route (`app/Http/Requests/Tenant/Schedule/`, `RosterController.php`, `routes/tenant/schedule.php`):**
+    - Menambahkan 5 FormRequest khusus (`AssignMemberScheduleRequest`, `UpsertScheduleOverrideRequest`, `BulkAssignScheduleRequest`, `CopyPreviousWeekRequest`, `ImportRosterCsvRequest`), `RosterController`, dan 8 endpoint datar `/schedules/roster*` dengan proteksi `permission:schedules.view` dan `permission:schedules.assign`.
+- **Feature Tests (`tests/Feature/Schedule/RosterManagementTest.php`):** 2 test (78 assertions) memverifikasi matriks mingguan, scoping `verifier` (`403` ke unit luar), penutupan otomatis `effective_to`, upsert/hapus override, bulk assign atomik, salin minggu lalu (`overwrite_existing = false/true`), ekspor CSV tersaring cakupan, serta impor CSV valid dan pembatalan atomik saat ditemukan error/out-of-scope.
+
 ### 2026-12-29
 
 #### Ditambah - Langkah 27.2: CRUD Kalender Hari Libur (`/holidays`, Selesai Milestone 27)

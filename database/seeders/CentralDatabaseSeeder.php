@@ -118,6 +118,8 @@ class CentralDatabaseSeeder extends Seeder
                 TenantUnitSeeder::class,
                 TenantPolicySeeder::class,
                 TenantWorkflowSeeder::class,
+                TenantHolidaySeeder::class,
+                TenantScheduleSeeder::class,
             ]);
         } finally {
             tenancy()->end();

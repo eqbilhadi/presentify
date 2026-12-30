@@ -1,6 +1,7 @@
-import { Head, router, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
     AlertCircle,
+    Calendar,
     Camera,
     CheckCircle2,
     Clock,
@@ -54,6 +55,7 @@ import {
 import { offlineToken as offlineTokenRoute } from '@/routes/tenant/attendance';
 import checkInRoute from '@/routes/tenant/attendance/check-in';
 import checkOutRoute from '@/routes/tenant/attendance/check-out';
+import { mine as myScheduleRoute } from '@/routes/tenant/schedules';
 import type {
     AttendanceActivePolicy,
     AttendanceCheckInMember,
@@ -62,11 +64,13 @@ import type {
     AttendanceStatus,
     AttendanceWorkPattern,
     LivenessMetaPayload,
+    ResolvedDayScheduleItem,
 } from '@/types';
 
 type Props = {
     currentMember: AttendanceCheckInMember | null;
     activePolicy: AttendanceActivePolicy | null;
+    todaySchedule?: ResolvedDayScheduleItem | null;
     todayAttendance: AttendanceRecordItem | null;
     recentHistory: AttendanceRecordItem[];
     serverTime: string;
@@ -327,12 +331,14 @@ function ServerClock({
 export default function AttendanceCheckInPage({
     currentMember,
     activePolicy,
+    todaySchedule = null,
     todayAttendance,
     recentHistory,
     serverTime,
 }: Props) {
     const { can } = usePermission();
     const canCreate = can('attendances.create');
+    const canViewMySchedule = can('my_schedule.view');
     const employeeLabel = useTerminology('employee', 'Pegawai');
     const unitLabel = useTerminology('unit', 'Unit Kerja');
 
@@ -868,6 +874,63 @@ export default function AttendanceCheckInPage({
                     onRemoveItem={offlineSync.removeItem}
                     onDismissSummary={offlineSync.clearLastSyncSummary}
                 />
+
+                {todaySchedule ? (
+                    <section
+                        aria-label="Jadwal Hari Ini"
+                        className={`flex flex-col gap-2 rounded-lg border px-3.5 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between ${
+                            todaySchedule.is_holiday
+                                ? 'border-rose-200 bg-rose-50/70 dark:border-rose-800/80 dark:bg-rose-950/35'
+                                : !todaySchedule.is_working_day ||
+                                    todaySchedule.work_pattern === 'off'
+                                  ? 'border-border bg-muted/35'
+                                  : 'border-border bg-card'
+                        }`}
+                    >
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                                <Calendar
+                                    className="size-3.5 text-muted-foreground"
+                                    aria-hidden="true"
+                                />
+                                Jadwal Hari Ini:
+                            </span>
+                            <span className="font-semibold text-foreground tabular-nums">
+                                {todaySchedule.is_holiday
+                                    ? `Hari Libur (${todaySchedule.holiday_name ?? 'Libur'})`
+                                    : !todaySchedule.is_working_day ||
+                                        todaySchedule.work_pattern === 'off'
+                                      ? 'Hari Libur Jadwal (Off)'
+                                      : todaySchedule.work_pattern === 'flexi'
+                                        ? `Flexi ${todaySchedule.earliest_check_in ?? '07:00'}-${todaySchedule.latest_check_in ?? '10:00'} (${todaySchedule.required_daily_minutes ?? 480} mnt)`
+                                        : todaySchedule.work_pattern ===
+                                                'shift' &&
+                                            todaySchedule.shift_code
+                                          ? `Shift ${todaySchedule.shift_code} (${todaySchedule.start_time ?? '-'}-${todaySchedule.end_time ?? '-'}${todaySchedule.crosses_midnight ? ' +1' : ''})`
+                                          : `${todaySchedule.start_time ?? '08:00'} - ${todaySchedule.end_time ?? '16:30'}${todaySchedule.crosses_midnight ? ' +1' : ''}`}
+                            </span>
+                            {todaySchedule.is_working_day &&
+                            !todaySchedule.is_holiday &&
+                            todaySchedule.break_minutes > 0 ? (
+                                <span className="text-muted-foreground tabular-nums">
+                                    Istirahat {todaySchedule.break_minutes} mnt
+                                </span>
+                            ) : null}
+                            {todaySchedule.source === 'override' ? (
+                                <Badge variant="outline">Roster Khusus</Badge>
+                            ) : null}
+                        </div>
+
+                        {canViewMySchedule ? (
+                            <Link
+                                href={myScheduleRoute.url()}
+                                className="inline-flex shrink-0 items-center text-xs font-medium text-primary underline-offset-4 hover:underline"
+                            >
+                                Lihat Jadwal Mingguan
+                            </Link>
+                        ) : null}
+                    </section>
+                ) : null}
 
                 {/* Mobile above-the-fold status and geofence summary strip */}
                 <div className="rounded-lg border border-border bg-card p-3 lg:hidden">
